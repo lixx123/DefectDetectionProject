@@ -36,14 +36,15 @@ class BandLocatorConfig:
     valley_allowance_contrast_fraction:float=.18
     min_band_contrast_dn:float=90.
     boundary_review_margin_px:int=12
-    # 2026-12-07: the 12 px review buffer did not clear the physical band-edge
-    # ramp. The Black-Hat ridge of a transmission-band boundary sits 45-70 px
-    # inside the fitted 27% crossing line (frame000: b1 +62/-61, b2 +60/-53,
-    # b3 +55/-52, b4 +45..46/-50 px, ridge thickness ~5-6 px), so every band
-    # edge grew a thin false candidate ~11200 px long. The work core therefore
-    # starts edge_ramp_exclusion_px inside each fitted line; 80 px clears the
-    # measured worst case (70+6 px) with margin to spare.
-    edge_ramp_exclusion_px:int=80
+    # 2026-12-07: the Black-Hat ridge of a transmission-band boundary sits
+    # 45-70 px inside the fitted 27% crossing line, so an 80 px core inset was
+    # tried first. That removed the thin full-width false candidates but also
+    # cut real gray anomalies at the band edges (26-1: 6 objects, 26-2: 5
+    # objects lost in the 31-60 px strip). Reverted to the plain 12 px review
+    # buffer; the full-width "oversized" candidates are instead kept out of the
+    # primary candidate display (see detector.export) and stay in the review
+    # tables for manual inspection.
+    edge_ramp_exclusion_px:int=12
     horizontal_inner_margin_px:int=24
     x_column_sample_count:int=30
     local_column_halfwidth_px:int=155

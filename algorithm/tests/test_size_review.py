@@ -25,5 +25,14 @@ class SizeReviewTests(unittest.TestCase):
         bands[1]['top_line_slope_y_per_x']=-.05;bands[1]['bottom_line_slope_y_per_x']=-.05
         b=classify([self.row(200,30)],bands)[0]
         self.assertEqual(a['length_ratio'],b['length_ratio']);self.assertEqual(a['thickness_ratio'],b['thickness_ratio'])
+    def test_thin_long_ridge_is_review(self):
+        # 细长带边伪线：尺寸比未超限，但 feret 很长且平均厚度极小。
+        ridge=dict(self.row(60,12),baseline_Feret_px=800.,baseline_source_area_px2=4000.)
+        r=classify([ridge],self.band)[0]
+        self.assertEqual(r['review_status'],'SIZE_REVIEW');self.assertIn('THIN_LONG_RIDGE',r['reason'])
+        self.assertAlmostEqual(r['candidate_mean_thickness_px'],5.)
+        # 同样 bbox 的正常尺度对象不命中细长规则。
+        compact=dict(self.row(60,12),baseline_Feret_px=60.,baseline_source_area_px2=600.)
+        self.assertEqual(classify([compact],self.band)[0]['review_status'],'NORMAL_CANDIDATE')
 if __name__=='__main__':unittest.main()
 

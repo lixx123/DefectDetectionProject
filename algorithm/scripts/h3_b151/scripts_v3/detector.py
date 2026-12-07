@@ -46,24 +46,30 @@ def export(inp,a,folder,objects,mapping,localrows):
   p=maskdir/(gid+'.npz');np.savez_compressed(p,mask=mask,inferred_bridge=bridge,global_RAW_bbox_xyxy_exclusive=np.array([x,y,xx,yy]));members.sort(key=lambda q:(q['tile_id'],q['source_sha256']))
   rows.append({**o,'new_id':gid,'sample_id':inp['sample_id'],'strategy':a,'status':'AUTO_CANDIDATE','band_id':band,'threshold_mode':'b15_pixel','threshold_strategy':'H3_P95_P99_9_PER_BAND','threshold_low_dn':frozen[band][0] if band in frozen else None,'threshold_high_dn':frozen[band][1] if band in frozen else None,'bbox_xyxy_exclusive':json.dumps([x,y,xx,yy]),'source_area_scope':'FULL_BASELINE_SOURCE_FOR_EXACT_REGRESSION','baseline_source_area_px2':int(mask.sum()),'baseline_Feret_px':o['source_max_feret_px'],'EVAL_source_area_px2':int(em.sum()),'outside_EVAL_source_pixels':int((mask&~valid).sum()),'EVAL_Feret_px':_feret(em),'measurement_scope_status':'UNRESOLVED_DUAL_SCOPE' if (mask&~valid).any() else 'EVAL_EQUALS_BASELINE','mask_path':str(p.relative_to(folder)),'mask_sha256':sha(p),'association_source_members':json.dumps(members),'detector_pixel_pitch_um':read(ROOT/'config/run_config.json')['physical_pixel_pitch_detector_plane_um']})
  csvout(str((folder/'MEDIUM_LARGE_FINAL_OBJECTS.csv').relative_to(OUT)),rows)
- raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=(9200,11276));r=np.asarray(raw[::4,::4],np.float32);lo,hi=np.percentile(r,[1,99.5]);gray=np.uint8(np.clip((r-lo)/max(hi-lo,1)*255,0,255));im=Image.fromarray(gray).convert('RGB');d=ImageDraw.Draw(im)
- for o in rows:
-  x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);color=(255,75,30) if o['grade']=='LARGE' else (255,200,20);d.rectangle((x//4,y//4,(xx-1)//4,(yy-1)//4),outline=color)
-  d.text((min(x//4,im.width-180),max(0,y//4-12)),o['new_id']+' A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px']),fill=color)
- page=Image.new('RGB',(im.width,im.height+64),'white');page.paste(im,(0,64));draw=ImageDraw.Draw(page);draw.text((15,6),inp['sample_id']+' '+a+' MEDIUM_LARGE_FAST | AUTO_CANDIDATE',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',24));draw.text((15,36),'full baseline source dimensions; EVAL-only metrics separately; no SMALL final output',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',18));page.save(folder/'MEDIUM_LARGE_RAW_BOXES_AUTO_CANDIDATE.png')
- # 仅中大对象contact sheet，不画Mask，不创建小对象图。
- cellw,cellh=240,210;sheet=Image.new('RGB',(cellw*6,cellh*max(1,math.ceil(len(rows)/6))),'white');dd=ImageDraw.Draw(sheet)
- for k,o in enumerate(rows):
-  x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);rx,ry,re,rb=max(0,x-16),max(0,y-16),min(11276,xx+16),min(9200,yy+16);ar=np.asarray(raw[ry:rb,rx:re],np.float32);g=np.uint8(np.clip((ar-lo)/max(hi-lo,1)*255,0,255));thumb=Image.fromarray(g).convert('RGB');z=ImageDraw.Draw(thumb);z.rectangle((x-rx,y-ry,xx-1-rx,yy-1-ry),outline='red',width=1);thumb.thumbnail((230,170));px=(k%6)*cellw;py=(k//6)*cellh;sheet.paste(thumb,(px,py+35));dd.text((px+4,py+2),o['new_id']+' '+o['grade'],fill='black');dd.text((px+4,py+16),'A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px'])+'px',fill='black')
- sheet.save(folder/'MEDIUM_LARGE_CONTACT_SHEET_AUTO_CANDIDATE.png')
- # 后处理仅分流展示，原总表、Mask、计量与检测调用保持不变。
+ # 2026-12-07: 主候选图只画正常尺寸候选；整幅细线等“特大候选”不进主展示，
+ # 但仍完整保留在 MEDIUM_LARGE_FINAL_OBJECTS.csv / SIZE_ALL / SIZE_REVIEW 与 Mask 中。
  from config import user_config as cfg
- from src.detection.size_review import Settings
+ from src.detection.size_review import Settings,classify
  from src.visualization.size_review_report import write_reports
  settings=Settings(cfg.H3_SIZE_REVIEW_LENGTH_RATIO,cfg.H3_SIZE_REVIEW_THICKNESS_RATIO)
  bands={int(b['band_id']):b for b in inp.get('size_review_bands',[])}
+ tags=classify(rows,bands,settings) if cfg.H3_SIZE_REVIEW_ENABLED else [dict(original_id=r['new_id'],review_status='NORMAL_CANDIDATE',reason='DISABLED') for r in rows]
+ primary_ids={t['original_id'] for t in tags if t['review_status']=='NORMAL_CANDIDATE'}
+ primary_rows=[o for o in rows if o['new_id'] in primary_ids]
+ oversized=len(rows)-len(primary_rows)
+ raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=(9200,11276));r=np.asarray(raw[::4,::4],np.float32);lo,hi=np.percentile(r,[1,99.5]);gray=np.uint8(np.clip((r-lo)/max(hi-lo,1)*255,0,255));im=Image.fromarray(gray).convert('RGB');d=ImageDraw.Draw(im)
+ for o in primary_rows:
+  x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);color=(255,75,30) if o['grade']=='LARGE' else (255,200,20);d.rectangle((x//4,y//4,(xx-1)//4,(yy-1)//4),outline=color)
+  d.text((min(x//4,im.width-180),max(0,y//4-12)),o['new_id']+' A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px']),fill=color)
+ page=Image.new('RGB',(im.width,im.height+64),'white');page.paste(im,(0,64));draw=ImageDraw.Draw(page);draw.text((15,6),inp['sample_id']+' '+a+' MEDIUM_LARGE_FAST | AUTO_CANDIDATE',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',24));draw.text((15,36),f'full baseline source dimensions; EVAL-only metrics separately; no SMALL final output | oversized hidden from this view: {oversized} (see SIZE_REVIEW.png / SIZE_ALL_CANDIDATES.csv)',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',18));page.save(folder/'MEDIUM_LARGE_RAW_BOXES_AUTO_CANDIDATE.png')
+ # 仅中大对象contact sheet，不画Mask，不创建小对象图；特大候选不画。
+ cellw,cellh=240,210;sheet=Image.new('RGB',(cellw*6,cellh*max(1,math.ceil(len(primary_rows)/6))),'white');dd=ImageDraw.Draw(sheet)
+ for k,o in enumerate(primary_rows):
+  x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);rx,ry,re,rb=max(0,x-16),max(0,y-16),min(11276,xx+16),min(9200,yy+16);ar=np.asarray(raw[ry:rb,rx:re],np.float32);g=np.uint8(np.clip((ar-lo)/max(hi-lo,1)*255,0,255));thumb=Image.fromarray(g).convert('RGB');z=ImageDraw.Draw(thumb);z.rectangle((x-rx,y-ry,xx-1-rx,yy-1-ry),outline='red',width=1);thumb.thumbnail((230,170));px=(k%6)*cellw;py=(k//6)*cellh;sheet.paste(thumb,(px,py+35));dd.text((px+4,py+2),o['new_id']+' '+o['grade'],fill='black');dd.text((px+4,py+16),'A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px'])+'px',fill='black')
+ sheet.save(folder/'MEDIUM_LARGE_CONTACT_SHEET_AUTO_CANDIDATE.png')
+ # 后处理仅分流展示，原总表、Mask、计量与检测调用保持不变。
  receipt=write_reports(folder,rows,bands,settings,gray,enabled=cfg.H3_SIZE_REVIEW_ENABLED)
- logging.info('Size review: total=%d normal=%d review=%d classify=%.6fs',receipt['total'],receipt['normal'],receipt['review'],receipt['classification_seconds'])
+ logging.info('Size review: total=%d normal=%d review=%d primary_boxes=%d oversized_hidden=%d classify=%.6fs',receipt['total'],receipt['normal'],receipt['review'],len(primary_rows),oversized,receipt['classification_seconds'])
  if cfg.H3_SIZE_REVIEW_ENABLED and cfg.H3_EDGE_SPOTS_ENABLED:
   from src.detection.edge_attached_spots import EdgeSpotSettings
   from src.visualization.edge_spot_report import write_edge_spots

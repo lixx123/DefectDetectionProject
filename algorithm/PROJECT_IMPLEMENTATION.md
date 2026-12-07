@@ -1030,3 +1030,21 @@ main.py --case b151-h3 的结果导出追加尺寸分流。config/user_config.py
 - 计数：H_initial_components 604→47，J4_nonempty_tiles 567→33，final_LARGE 26→15。
 - 测试：全量失败集合与改动前完全一致（85 项，均为仓库自带缺金标数据），无新增失败；定向 37 项通过。
 - 代价：每条带上下各内收 80 px（约 2×80/600≈27% 带宽），实测真实缺陷距带线均 ≥105 px，未受影响。
+
+## 2026-12-07 回退激进内收 + 特大候选改为分流展示（当前生产方案）
+
+背景：上一版把工作内芯从拟合带线内收 80 px 消除了整幅伪线，但把带边真实灰度异常一起切掉。26-1 少 6 个、26-2 少 5 个候选（全部落在 31.5–59.6 px 条带内，局部响应 89–423 DN 仍高于阈值），用户判定改进过于激进。新要求：回退到 b151-h3 的保守边缘，保留灰度异常；只把“特大候选框”从主候选展示/主候选表中分流，全量结果与原 Mask 仍保留供复核。
+
+改动：
+- \src/detection/case03k8a_band_locator.py\：\edge_ramp_exclusion_px\ 80→12（回到 b151-h3 的 12 px 复核缓冲，保留倾角接受与回退阻断）。
+- \src/detection/size_review.py\：新增 Settings.ridge_feret_min_px=500、ridge_thinness_max_px=12；classify 增加 \THIN_LONG_RIDGE\ 判据——候选 source Feret ≥500 px 且 面积/Feret ≤12 px 即判 SIZE_REVIEW（实测带边脊线 Feret 755–11233 px、平均厚度 5.0–6.4 px；26-1/26-2 真实缺陷 Feret ≤108 px，不会误伤）。
+- \scripts/h3_b151/scripts_v3/detector.py\：export 先做尺寸分流，\MEDIUM_LARGE_RAW_BOXES_AUTO_CANDIDATE.png\ 与 contact sheet 只画 NORMAL_CANDIDATE 对象；命令行日志增加 primary_boxes / oversized_hidden；全量 CSV、Mask、SIZE_ALL/SIZE_REVIEW 与复核页保持不变。
+
+验证（Git 副本，run-id \H3_REV26_1_20261207\/\H3_REV26_2_20261207\/\H3_RIDGE*_20261207\）：
+- 26-1：63 对象、0 待复核；与基线 \H3_VERIFY_26_1_20261124\ 中心距 0.0 px、面积差 0%、Mask IoU 1.00，63/63 全匹配，此前丢失的 6 个灰度异常全部恢复。
+- 26-2：71 对象、0 待复核；与基线 \H3_VERIFY_26_2_20261124\ 同样 71/71 全匹配、IoU 1.00，丢失的 5 个全部恢复。
+- frame000：26 对象 = 13 正常候选 + 13 特大候选；13 个特大全部 Feret ≥500 px 且平均厚度 ≤6.4 px（全幅 11228×372 与 755×30 ~ 4841×164 的分段），已从主候选图/拼图移除，仍保留在 \SIZE_ALL_CANDIDATES.csv\、\SIZE_REVIEW_CANDIDATES.csv\、\SIZE_REVIEW.png\ 与 \MEDIUM_LARGE_FINAL_EXACT_MASKS/\。
+- 主候选图仅画 13 个紧凑对象（含 00009 这类 256×12 的真实细长候选），拼图 13 格。
+- 测试：全量 85 failed / 236 passed，失败集合与改动前逐条一致（仓库自带缺金标数据），无新增失败；定向 38 项通过（含新增 THIN_LONG_RIDGE 用例）。
+- 耗时（同机）：frame000 61.1 s、26-1 85.9 s、26-2 84.2 s（含 export 出图与复核页）。
+- 回滚：\edge_ramp_exclusion_px\ 改回 80、删除 THIN_LONG_RIDGE 分支与 detector 的 primary 过滤即可回到上一版行为。
