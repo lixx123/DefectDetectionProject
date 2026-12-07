@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 import cv2
@@ -46,15 +47,39 @@ def compute_residual_layers(raw, g22_path, c61_path, dog_path, step=2048):
             'strip_step_px':step,'gaussian22_bytes':g22_path.stat().st_size,
             'closing61_bytes':c61_path.stat().st_size,'dog_bytes':dog_path.stat().st_size}
 
+def _env_flag(name):
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _boundary_margin_px():
+    raw = os.environ.get("B151_BOUNDARY_MARGIN_PX", "").strip()
+    if not raw:
+        return None
+    value = int(raw)
+    if value < 4:
+        raise ValueError("B151_BOUNDARY_MARGIN_PX must be >= 4")
+    return value
+
+
 def prepare(path, out):
     shape=(9200,11276)
     if path.stat().st_size != 2*np.prod(shape):
         raise ValueError('Invalid RAW byte count')
     raw=np.memmap(path,mode='r',dtype='>u2',shape=shape)
     if raw.max()>4095:raise ValueError('RAW violates 12-bit input contract')
-    cfg=BandLocatorConfig()
+    margin=_boundary_margin_px()
+    cfg=BandLocatorConfig() if margin is None else BandLocatorConfig(edge_ramp_exclusion_px=margin)
     geometry=locate_transmission_bands(raw,cfg)
     if not geometry['bands']:raise ValueError('No work bands')
+    untrusted = [b['band_id'] for b in geometry['bands']
+                 if 'EDGE_FIT_FALLBACK_ROW_PROFILE' in b.get('validation_flags', [])]
+    if untrusted and not _env_flag('B151_ALLOW_EDGE_FALLBACK'):
+        raise RuntimeError(
+            'EDGE_FIT_FALLBACK_ROW_PROFILE on band(s) %s: the edge fit fell back to a '
+            'horizontal row profile, so the work-band inner core does not follow the real '
+            'sloped band edge and would produce elongated edge artifacts. Refusing to emit '
+            'automatic candidates; set B151_ALLOW_EDGE_FALLBACK=1 to run in manual-review '
+            'mode anyway.' % untrusted)
     region,ids=rasterize_region_masks(shape,geometry['bands'],geometry['exterior'],cfg)
     stats=np.zeros(shape,np.uint8)
     for b in geometry['bands']:

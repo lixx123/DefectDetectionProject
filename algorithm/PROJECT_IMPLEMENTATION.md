@@ -1010,3 +1010,23 @@ main.py --case b151-h3 的结果导出追加尺寸分流。config/user_config.py
 - 保留未动：main.py 仍在用的 --case 脚本、h3_b151 链、unified-final 工作流依赖的 K8B/K8D/K8G/K8I-stage2 等脚本；历史 outputs/ 完全未动。
 - 验证：归档后 `import main` 正常、pytest 收集 343 项无 import 错误、无活动代码悬空引用。
 - 回滚：按 MANIFEST.json 的 original→archive 映射逐个 move 回原路径。
+
+## 2026-12-07 带边伪线根治（倾角接受 + 带边斜坡排除 + 回退阻断）
+
+背景：`frame000_11276x920031-1.RAW` 每次运行都会在 4 条工作谱带的上/下边缘各长出一条候选（倾角修正前约 7100 px、修正后约 11228 px 长，厚 5-6 px）。尺寸分流只能把它标成 `SIZE_REVIEW`，无法阻止其生成；边暗斑分离因 `OPEN_AT_STRIP_BOUNDARY` 只产出 REMAINDER，父对象原样保留，于是每次运行必然复现。
+
+定位（两步）：
+1. 像面相对行栅格旋转约 1.87°（实侧 b1 上边斜率 +0.03261 rows/px，全幅 11276 px 漂移 368 px）。原 `edge_local_max_displacement_px=130` 丢弃了全部真实倾斜样本，`abs(m)*w<=2*130` 进一步拒绝整幅倾角，边缘模型回退为水平线并标 `EDGE_FIT_FALLBACK_ROW_PROFILE`，工作内芯与真实斜边不平行。
+2. 内芯只从拟合线内收 12 px，而 Black-Hat 在带边斜坡上的脊线位于拟合线内侧 45–70 px（b1 +62/-61、b2 +60/-53、b3 +55/-52、b4 +45..46/-50，脊厚 3.4–6.4 px）。斜坡始终留在内芯内，H3 滞回沿脊线长成整幅细线；192 px 边暗斑分离与 12/24 px 内收都无效。
+
+改动：
+- `src/detection/case03k8a_band_locator.py`：`edge_local_max_displacement_px` 130→450；新增 `max_edge_full_width_tilt_px=900`，倾角判定改为 `abs(m)*w<=cfg.max_edge_full_width_tilt_px`；新增 `edge_ramp_exclusion_px=80`，工作内芯边界改为从拟合线内收该值（窄带按 `(thickness-4)//2` 截断），并把值写入 band 的 `core_inset_px`。
+- `scripts/h3_b151/prepare_raw.py`：出现在 `EDGE_FIT_FALLBACK_ROW_PROFILE` 时直接 RuntimeError（`B151_ALLOW_EDGE_FALLBACK=1` 可放行为人工复核模式）；`B151_BOUNDARY_MARGIN_PX` 可覆盖 `edge_ramp_exclusion_px` 供 A/B。
+
+验证（同一 RAW，run-id `H3_TILTFIX_M12`/`M80`、`H3_BANDEDGE2_20261207`）：
+- 带边：4 条带 `validation_flags` 全空，斜率恢复 +0.0316 ~ +0.0337，与实侧 +0.0326 一致。
+- 伪线：边缘细线 9 条（复核口径含短段共 14 条）降为 0；`SIZE_REVIEW` 0、edge parents 0、EDGE_REVIEW_REMAINDERS 0。
+- 真实缺陷：M12 的 12 个紧凑候选 bbox 逐像素一致（中心距 0），另露出 3 个此前被边线吞并的紧凑候选，共 15 个且全部 `NORMAL_CANDIDATE`。
+- 计数：H_initial_components 604→47，J4_nonempty_tiles 567→33，final_LARGE 26→15。
+- 测试：全量失败集合与改动前完全一致（85 项，均为仓库自带缺金标数据），无新增失败；定向 37 项通过。
+- 代价：每条带上下各内收 80 px（约 2×80/600≈27% 带宽），实测真实缺陷距带线均 ≥105 px，未受影响。

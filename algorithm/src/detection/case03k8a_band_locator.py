@@ -36,13 +36,22 @@ class BandLocatorConfig:
     valley_allowance_contrast_fraction:float=.18
     min_band_contrast_dn:float=90.
     boundary_review_margin_px:int=12
+    # 2026-12-07: the 12 px review buffer did not clear the physical band-edge
+    # ramp. The Black-Hat ridge of a transmission-band boundary sits 45-70 px
+    # inside the fitted 27% crossing line (frame000: b1 +62/-61, b2 +60/-53,
+    # b3 +55/-52, b4 +45..46/-50 px, ridge thickness ~5-6 px), so every band
+    # edge grew a thin false candidate ~11200 px long. The work core therefore
+    # starts edge_ramp_exclusion_px inside each fitted line; 80 px clears the
+    # measured worst case (70+6 px) with margin to spare.
+    edge_ramp_exclusion_px:int=80
     horizontal_inner_margin_px:int=24
     x_column_sample_count:int=30
     local_column_halfwidth_px:int=155
     local_x_stride:int=8
-    edge_local_max_displacement_px:int=130
+    edge_local_max_displacement_px:int=450
     max_edge_median_residual_px:int=30
     max_edge_p90_residual_px:int=85
+    max_edge_full_width_tilt_px:int=900
     outside_plateau_fraction:float=.50
 
     def validate(self):
@@ -225,7 +234,7 @@ def robust_linear_edge(samples:list[dict],edge:str,ref:float,w:int,cfg:BandLocat
     median=float(np.median(resid));p90=float(np.percentile(resid,90))
     okay=(median<=cfg.max_edge_median_residual_px and
           p90<=cfg.max_edge_p90_residual_px and
-          abs(m)*w<=2*cfg.edge_local_max_displacement_px)
+          abs(m)*w<=cfg.max_edge_full_width_tilt_px)
     if not okay: m,b=0.,float(ref)
     return (float(m),float(b)),{
         "edge_samples":len(samples),"linear_model_used":bool(okay),
@@ -268,6 +277,7 @@ def locate_transmission_bands(raw:np.ndarray,cfg:BandLocatorConfig)->dict:
         b["core_x_min"]=cfg.horizontal_inner_margin_px
         b["core_x_max_exclusive"]=w-cfg.horizontal_inner_margin_px
         b["boundary_review_margin_px"]=cfg.boundary_review_margin_px
+        b["core_inset_px"]=cfg.edge_ramp_exclusion_px
         b["work_area_status"]="UNREVIEWED_AUTO_PROPOSAL"
         b["validation_flags"]=[]
         if len(samples["samples"])<math_ceil_half(cfg.x_column_sample_count):
@@ -296,7 +306,9 @@ def polygon_for_band(band:dict,w:int,cfg:BandLocatorConfig,
     mx=cfg.horizontal_inner_margin_px
     xL=mx if core else 0
     xR=w-1-mx if core else w-1
-    add=cfg.boundary_review_margin_px if core else 0
+    thick=int(round(band["bottom_line_y_at_x0"]-band["top_line_y_at_x0"]))
+    inset=band.get("core_inset_px",cfg.boundary_review_margin_px)
+    add=min(int(inset),max(0,(thick-4)//2)) if core else 0
     m1=band["top_line_slope_y_per_x"]
     b1=band["top_line_y_at_x0"]
     m2=band["bottom_line_slope_y_per_x"]
