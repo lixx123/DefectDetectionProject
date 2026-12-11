@@ -1,11 +1,11 @@
 """Official B151-H3 entry. H3 per-band adaptive thresholds are the only mode.
 
 The run-folder strategy token stays 'A1' so historical outputs remain
-addressable; it now denotes exactly one contract (P95/P99.9 per band).
+addressable. The default is P95/P99.9 per band.
 """
 import argparse, os, sys, logging
 from pathlib import Path
-from prepare_raw import prepare
+from prepare_raw import H3_HIGH_QUANTILES, prepare
 
 def main():
     p=argparse.ArgumentParser()
@@ -13,13 +13,15 @@ def main():
     p.add_argument('--run-output', required=True, type=Path)
     p.add_argument('--edge-spots', choices=('on','off'), default=None,
                    help='Explicit A/B override; omission uses user_config')
+    p.add_argument('--high-quantile', type=float, choices=H3_HIGH_QUANTILES, default=.999,
+                   help='Per-band H3 high quantile (default: 0.999)')
     a=p.parse_args()
     if a.edge_spots is not None:
         from config import user_config
         user_config.H3_EDGE_SPOTS_ENABLED = a.edge_spots == 'on'
     raw=a.input.resolve(strict=True)
     output=a.run_output.resolve()
-    inp,plan=prepare(raw,output/'input')
+    inp,plan=prepare(raw,output/'input',high_quantile=a.high_quantile)
     os.environ['B151_RUN_OUTPUT']=str(output)
     os.environ['B151_RAW']=str(raw)
     (output/'analysis_cache').mkdir()

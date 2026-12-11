@@ -61,7 +61,12 @@ def _boundary_margin_px():
     return value
 
 
-def prepare(path, out):
+H3_HIGH_QUANTILES = (.999, .995, .990, .985, .980, .975)
+
+
+def prepare(path, out, *, high_quantile=.999):
+    if high_quantile not in H3_HIGH_QUANTILES:
+        raise ValueError(f"Unsupported H3 high quantile: {high_quantile}")
     shape=(9200,11276)
     if path.stat().st_size != 2*np.prod(shape):
         raise ValueError('Invalid RAW byte count')
@@ -101,7 +106,7 @@ def prepare(path, out):
     specs={'A1':[]};rects=[];counts=[]
     for b in geometry['bands']:
         bid=b['band_id'];q=stats==bid;d=detect==bid
-        low,high=np.quantile(bh[q],[.95,.999],method='linear')
+        low,high=np.quantile(bh[q],[.95,high_quantile],method='linear')
         if not 0<=low<high<65535:raise ValueError(f'Invalid H3 thresholds in band {bid}')
         specs['A1'].append(dict(band_id=bid,low_dn=float(low),high_dn=float(high)))
         y,x=np.where(d)
