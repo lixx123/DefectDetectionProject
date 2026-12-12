@@ -15,7 +15,10 @@ def main():
                    help='Explicit A/B override; omission uses user_config')
     p.add_argument('--high-quantile', type=float, choices=H3_HIGH_QUANTILES, default=.999,
                    help='Per-band H3 high quantile (default: 0.999)')
+    p.add_argument('--threshold-mode', choices=('global','local'), default='global',
+                   help='Threshold surface: global per-band percentile (default) or local median+MAD adaptive')
     a=p.parse_args()
+    tm='b15_pixel' if a.threshold_mode=='global' else 'local'
     if a.edge_spots is not None:
         from config import user_config
         user_config.H3_EDGE_SPOTS_ENABLED = a.edge_spots == 'on'
@@ -28,7 +31,7 @@ def main():
     sys.path.insert(0,str(Path(__file__).resolve().parent/'scripts_v3'))
     import detector
     logging.basicConfig(level=logging.INFO)
-    detector.one(inp,'A1','MEDIUM_LARGE_FAST',plan)
+    detector.one(inp,'A1','MEDIUM_LARGE_FAST',plan,threshold_mode=tm)
     # 大内存中间残差层(Gaussian22/Closing61/DoG, 约1.2GB)可由 RAW 重算，
     # 检测完成后删除，只保留必要结果(最终对象CSV/精确mask/图/指标)。
     for _name in ('residual_gaussian22.npy','residual_closing61.npy','dog.npy'):

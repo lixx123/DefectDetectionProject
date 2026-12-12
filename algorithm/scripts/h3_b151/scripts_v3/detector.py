@@ -30,7 +30,7 @@ def j5(plan,raw,pp,policy):
  moments,hulls=J5.moments_and_hulls(plan,store.load,by,groups)
  objects,mapping,meta=J5.reconcile(rows,edges,moments,hulls,J4.SizeGradeConfig(**pp['grade']),output_policy=policy)
  return objects,mapping,rows,{'seams':seams,'proposals':proposed,**meta}
-def export(inp,a,folder,objects,mapping,localrows):
+def export(inp,a,folder,objects,mapping,localrows,threshold_mode='b15_pixel'):
  # 所有映射与精确Mask均来自本次实际原J4/J5内存结果。
  import cv2
  from PIL import Image,ImageDraw,ImageFont
@@ -44,16 +44,38 @@ def export(inp,a,folder,objects,mapping,localrows):
    members.append({'tile_id':tile,'source_sha256':hashlib.sha256(m.tobytes()).hexdigest(),'source_area':int(m.sum()),'region_members_count':int(loc['member_count'])})
   bridge&=~mask;assert int(mask.sum())==o['source_area_px2'];valid=ids[y:yy,x:xx]>0;em=mask&valid;bid=ids[y:yy,x:xx][mask];v=bid[bid>0];band=int(np.bincount(v).argmax()) if len(v) else 0
   p=maskdir/(gid+'.npz');np.savez_compressed(p,mask=mask,inferred_bridge=bridge,global_RAW_bbox_xyxy_exclusive=np.array([x,y,xx,yy]));members.sort(key=lambda q:(q['tile_id'],q['source_sha256']))
-  rows.append({**o,'new_id':gid,'sample_id':inp['sample_id'],'strategy':a,'status':'AUTO_CANDIDATE','band_id':band,'threshold_mode':'b15_pixel','threshold_strategy':'H3_P95_P99_9_PER_BAND','threshold_low_dn':frozen[band][0] if band in frozen else None,'threshold_high_dn':frozen[band][1] if band in frozen else None,'bbox_xyxy_exclusive':json.dumps([x,y,xx,yy]),'source_area_scope':'FULL_BASELINE_SOURCE_FOR_EXACT_REGRESSION','baseline_source_area_px2':int(mask.sum()),'baseline_Feret_px':o['source_max_feret_px'],'EVAL_source_area_px2':int(em.sum()),'outside_EVAL_source_pixels':int((mask&~valid).sum()),'EVAL_Feret_px':_feret(em),'measurement_scope_status':'UNRESOLVED_DUAL_SCOPE' if (mask&~valid).any() else 'EVAL_EQUALS_BASELINE','mask_path':str(p.relative_to(folder)),'mask_sha256':sha(p),'association_source_members':json.dumps(members),'detector_pixel_pitch_um':read(ROOT/'config/run_config.json')['physical_pixel_pitch_detector_plane_um']})
- csvout(str((folder/'MEDIUM_LARGE_FINAL_OBJECTS.csv').relative_to(OUT)),rows)
- # 2026-12-07: 主候选图只画正常尺寸候选；整幅细线等“特大候选”不进主展示，
- # 但仍完整保留在 MEDIUM_LARGE_FINAL_OBJECTS.csv / SIZE_ALL / SIZE_REVIEW 与 Mask 中。
+  rows.append({**o,'new_id':gid,'sample_id':inp['sample_id'],'strategy':a,'status':'AUTO_CANDIDATE','band_id':band,'threshold_mode':threshold_mode,'threshold_strategy':('LOCAL_MEDIAN_MAD_PER_TILE' if threshold_mode in ('local','local_adaptive') else 'H3_P95_P99_9_PER_BAND'),'threshold_low_dn':(None if threshold_mode in ('local','local_adaptive') else (frozen[band][0] if band in frozen else None)),'threshold_high_dn':(None if threshold_mode in ('local','local_adaptive') else (frozen[band][1] if band in frozen else None)),'bbox_xyxy_exclusive':json.dumps([x,y,xx,yy]),'source_area_scope':'FULL_BASELINE_SOURCE_FOR_EXACT_REGRESSION','baseline_source_area_px2':int(mask.sum()),'baseline_Feret_px':o['source_max_feret_px'],'EVAL_source_area_px2':int(em.sum()),'outside_EVAL_source_pixels':int((mask&~valid).sum()),'EVAL_Feret_px':_feret(em),'measurement_scope_status':'UNRESOLVED_DUAL_SCOPE' if (mask&~valid).any() else 'EVAL_EQUALS_BASELINE','mask_path':str(p.relative_to(folder)),'mask_sha256':sha(p),'association_source_members':json.dumps(members),'detector_pixel_pitch_um':read(ROOT/'config/run_config.json')['physical_pixel_pitch_detector_plane_um']})
  from config import user_config as cfg
  from src.detection.size_review import Settings,classify
  from src.visualization.size_review_report import write_reports
  settings=Settings(cfg.H3_SIZE_REVIEW_LENGTH_RATIO,cfg.H3_SIZE_REVIEW_THICKNESS_RATIO)
  bands={int(b['band_id']):b for b in inp.get('size_review_bands',[])}
  tags=classify(rows,bands,settings) if cfg.H3_SIZE_REVIEW_ENABLED else [dict(original_id=r['new_id'],review_status='NORMAL_CANDIDATE',reason='DISABLED') for r in rows]
+ # 细条过滤：只移除"正常尺寸"里的细长伪影(边缘暗纹等)，保留 SIZE_REVIEW 超大对象交给边缘暗斑分离。
+ if cfg.H3_RIDGE_FILTER_ENABLED:
+  keep=set();removed=0
+  for r,t in zip(rows,tags):
+   ratio=float(r['baseline_Feret_px'])/math.sqrt(max(1,int(r['baseline_source_area_px2'])))
+   if t['review_status']=='NORMAL_CANDIDATE' and ratio>cfg.H3_RIDGE_FILTER_RATIO:removed+=1
+   else:keep.add(r['new_id'])
+  rows=[r for r in rows if r['new_id'] in keep];tags=[t for t in tags if t['original_id'] in keep]
+  logging.info('ridge filter (classify-aware): removed %d elongated NORMAL candidates',removed)
+ # 识别边界收缩(后置过滤)：移除中心距所在带上下边界 shrink px 以内的候选。
+ # 关键：在对象成形后、尺寸分流前过滤，只删候选不改阈值统计——直接缩小 ids 会把亮边缘像素
+ # 排除出局部 median/MAD，反而拉低阈值、多抓内部噪声(实测 066_l 64→148)。故必须后置过滤。
+ if cfg.H3_BAND_BOUNDARY_SHRINK_PX>0:
+  sh=int(cfg.H3_BAND_BOUNDARY_SHRINK_PX);idsa=STATE.ids;Wn=idsa.shape[1];rm=0
+  for r in rows:
+   x,y,xx,yy=json.loads(r['bbox_xyxy_exclusive']);cx=min(max((x+xx)//2,0),Wn-1);cy=(y+yy)//2;band=int(r['band_id'])
+   if band==0:continue
+   ys=np.where(idsa[:,cx]==band)[0]
+   if len(ys)==0:continue
+   gap=min(cy-ys.min(),ys.max()-cy)
+   if gap<=sh:
+    rm+=1;r['_boundary_shrink_removed']=True
+  rows=[r for r in rows if not r.get('_boundary_shrink_removed')];tags=[t for t in tags if t['original_id'] in {r['new_id'] for r in rows}]
+  logging.info('boundary shrink (post-filter): removed %d candidates within %d px of band edge',rm,sh)
+ csvout(str((folder/'MEDIUM_LARGE_FINAL_OBJECTS.csv').relative_to(OUT)),rows)
  primary_ids={t['original_id'] for t in tags if t['review_status']=='NORMAL_CANDIDATE'}
  primary_rows=[o for o in rows if o['new_id'] in primary_ids]
  oversized=len(rows)-len(primary_rows)
@@ -82,7 +104,7 @@ def _feret(m):
  if not len(x):return 0.
  if len(x)==1:return 1.
  pts=cv2.convexHull(np.c_[x,y].astype(np.float32).reshape(-1,1,2)).reshape(-1,2).astype(float);return max(1.,max(float(((pts[i:i+128,None]-pts[None])**2).sum(2).max()) for i in range(0,len(pts),128)))**.5
-def one(inp,a,mode,plan,qa=False):
+def one(inp,a,mode,plan,qa=False,threshold_mode='b15_pixel'):
  pp,policies,grade,j1,j2=init(inp,mode);s=inp['sample_id'];folder=OUT/(f'qa_full_reference/RULE_V3/{s}/{a}/{mode}' if qa else f'runs/FAST_V3/{s}/{a}');folder.mkdir(parents=True,exist_ok=False);store.reset('QA' if qa else 'FAST',folder);timings.clear();J4.clear_band_map_cache()
  raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=(9200,11276));response=np.load(inp['response'],mmap_mode='r');spec={'bands':inp['specs'][a],'fallback':[65536.,65536.],'pixel_band_ids':inp['ids']};residual_layers=(np.load(inp['residual_gaussian22'],mmap_mode='r'),np.load(inp['residual_closing61'],mmap_mode='r'),np.load(inp['dog'],mmap_mode='r')) if 'residual_gaussian22' in inp else None;statuses=[];allstart=time.perf_counter()
  # 仪表开销在无包裹状态下实测，随后按实测次数折算本次运行成本。
@@ -90,18 +112,18 @@ def one(inp,a,mode,plan,qa=False):
  with timings.instrument():
   tic=time.perf_counter()
   for k,tile in enumerate(plan):
-   status=J4.run_tile(tile,raw,response,policies,grade,j1,j2,64,folder,image_enabled=False,frame_label=s,threshold_mode='b15_pixel',perband_spec=spec,residual_layers=residual_layers);statuses.append(status)
+   status=J4.run_tile(tile,raw,response,policies,grade,j1,j2,64,folder,image_enabled=False,frame_label=s,threshold_mode=threshold_mode,perband_spec=spec,residual_layers=residual_layers);statuses.append(status)
    if k%100==0:logging.info('%s %s %s J4 %d/%d',s,a,mode,k,len(plan))
   t4=time.perf_counter()-tic;tic=time.perf_counter();objects,mapping,loc,meta=j5(plan,raw,pp,'LEGACY_FULL' if qa else 'MEDIUM_LARGE_ONLY');t5=time.perf_counter()-tic
  # QA可存完整中间结果；正式FAST只输出中大与必要血缘。
  if qa:
   csvout(str((folder/'J5_QA_OBJECTS.csv').relative_to(OUT)),objects);dump(str((folder/'J5_QA_MAPPING.json').relative_to(OUT)),mapping)
  else:
-  te=time.perf_counter();export(inp,a,folder,objects,mapping,loc);exporttime=time.perf_counter()-te
+  te=time.perf_counter();export(inp,a,folder,objects,mapping,loc,threshold_mode=threshold_mode);exporttime=time.perf_counter()-te
  total=time.perf_counter()-allstart
  counters=dict(STATE.counts);counters.update(final_MEDIUM=sum(o['grade']=='MEDIUM' for o in objects),final_LARGE=sum(o['grade']=='LARGE' for o in objects),SMALL_final_rows=0 if not qa else sum(o['grade']=='SMALL' for o in objects),J5_SMALL_final_gate_rejected=meta['small_final_gate_rejected'],J4_initial_H_components=sum(st['candidate_pre_gate_H_in_work_area'] for st in statuses),J4_nonempty_tiles=sum(not st['early_exit_empty_H'] for st in statuses))
  stats={'sample_id':s,'strategy':a,'mode':mode,'J4_total':t4,'J5_total':t5,'J4_J5_total':t4+t5,'export_seconds':'NOT_APPLICABLE' if qa else exporttime,'total_runtime':total,'tiles':len(plan),'peak_memory_scope':'process lifetime, not stage-specific peak','memory':memory(),'disk_hardware_IO':'NOT_VERIFIABLE','cache':'shared frozen memmaps; G0 hash read warms input cache; no parallel experiment workers','function_timers_scope':'per-function inclusive/exclusive wrapper timers; inclusive nests, so never sum inclusive rows to get a stage total','instrumentation':dict(timings.stats(),wrapper_overhead_seconds_per_call_measured=overhead_seconds_per_call,estimated_wrapper_overhead_seconds=overhead_seconds_per_call*timings.stats()['total_wrapped_calls'],empty_table_means='no matching src/scripts_v3 function was executed under instrument()'),'source_sha256':{name:sha(Path(__file__).resolve().parent/name) for name in ['stage_j4.py','stage_process.py','stage_refine.py','early_rules.py','memory_store.py','stage_j5.py','timings.py','detector.py']},'legacy_baseline_timing_caveat':'B15 has a different full audit/sys-profile/I-O burden; whole-run speedup is observed pipeline change, not pure P1 effect'}
- dump(str((folder/'execution_times.json').relative_to(OUT)),stats);dump(str((folder/'candidate_stats.json').relative_to(OUT)),counters);dump(str((folder/'frozen_run_config.json').relative_to(OUT)),{'postprocess':pp,'threshold_spec':spec,'input_response_sha256':inp['response_sha256'],'early_exit':STATE.early,'early_exit_proof_parameters':dict(STATE.params),'output_policy':'LEGACY_FULL_QA' if qa else 'MEDIUM_LARGE_ONLY','halo':64,'external_filter_context':93})
+ dump(str((folder/'execution_times.json').relative_to(OUT)),stats);dump(str((folder/'candidate_stats.json').relative_to(OUT)),counters);dump(str((folder/'frozen_run_config.json').relative_to(OUT)),{'postprocess':pp,'threshold_mode':threshold_mode,'threshold_spec':spec,'input_response_sha256':inp['response_sha256'],'early_exit':STATE.early,'early_exit_proof_parameters':dict(STATE.params),'output_policy':'LEGACY_FULL_QA' if qa else 'MEDIUM_LARGE_ONLY','halo':64,'external_filter_context':93})
  costs=timings.rows(s,a,mode);csvout(str((folder/'function_times.csv').relative_to(OUT)),costs)
  if qa:csvout(str((folder/'tile_counters.csv').relative_to(OUT)),statuses)
  files=[p for p in folder.rglob('*') if p.is_file()];stats.update(persisted_files=len(files),file_bytes_written=sum(p.stat().st_size for p in files));dump(str((folder/'execution_times.json').relative_to(OUT)),stats)

@@ -463,3 +463,16 @@ H3_EDGE_SPOTS = dict(inside_px=192, outside_px=16, background_block_px=512,
     high_sigma=5.0, low_sigma=2.5, noise_floor_dn=5.0, min_seed_source_px=4,
     max_width_fraction=0.25, min_child_area_px=40, min_source_fill=0.45,
     max_child_aspect=2.0)
+
+# 细条伪影过滤：细长线状候选(最大Feret/√面积)超过此比值视为伪影移除。
+# 151个人工GT该比值全部≤2.25(最细071_l_001=2.25)，3.0为保守零误删安全线。
+H3_RIDGE_FILTER_ENABLED = True
+H3_RIDGE_FILTER_RATIO = 3.0
+
+# 识别边界上下收缩(后置过滤)：移除 bbox 中心距所在带上下边界此像素数以内的候选，
+# 用于压制带边界的细长伪影。0=不收缩。必须在对象成形后、尺寸分流前过滤——直接缩小
+# ids 会把亮边缘像素排除出局部 median/MAD，反而拉低阈值、多抓内部噪声(实测 066_l 64→148)。
+# 实测(局部通道+细条过滤后,1956额外候选/151GT)：60px→额外1956→695(去64.5%)、召回89.40%→87.42%，
+# 丢3 GT：071_l_003(命中候选bbox中心距带边55px被误删)；071_r_022/025(藏在边缘细条
+# DEFECT_00124内部，整条删除连带了内部紧凑点)。已知限制：边缘细条先于暗斑分离被删除。
+H3_BAND_BOUNDARY_SHRINK_PX = 60

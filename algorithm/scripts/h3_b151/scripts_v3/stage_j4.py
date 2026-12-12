@@ -33,6 +33,9 @@ from src.detection.case03j_continuous_contour import (
     ContinuousConfig,reconstruct_continuous_visual
 )
 from src.detection.two_level_roi import require_computed_response
+from src.detection.case03t_adaptive_hysteresis import (
+    AdaptiveConfig,robust_stats,_thresholds
+)
 from src.visualization.case03j_object_boxes import (
     BoxStyle,measure_visual_bbox,render_grouped_box_comparison
 )
@@ -86,6 +89,7 @@ def json_save(path,value):
 
 
 _DISABLE_DN=65536.
+_LOCAL_CFG=AdaptiveConfig()
 _BAND_MAP_CACHE={}
 
 
@@ -153,6 +157,55 @@ def threshold_maps(spec,l,t,r,b):
     return lo,hi,applied
 
 
+def local_threshold_maps(response:np.ndarray,spec:dict,l:int,t:int,r:int,b:int):
+    """Local adaptive per-band median+MAD low/high surfaces for a work window.
+
+    Mirrors threshold_maps but replaces the frozen per-band scalar with a
+    per-tile robust estimate (median + k*1.4826*MAD over the 2% trimmed fused
+    response, Case03-T AdaptiveConfig). Band 0 (outside EVAL) and under-sampled
+    bands keep the disable pair (65536) so the uint16 response can never cross
+    them. The caller has already run require_computed_response on the window.
+    """
+    validate_threshold_spec(spec)
+    key=str(spec['pixel_band_ids'])
+    if key not in _BAND_MAP_CACHE:_BAND_MAP_CACHE[key]=np.load(key,mmap_mode='r')
+    raster=_BAND_MAP_CACHE[key]
+    height,width=raster.shape
+    if not (0<=l<r<=width and 0<=t<b<=height):
+        raise ValueError(f'window {(l,t,r,b)} outside band raster {(height,width)}')
+    ids=raster[t:b,l:r]
+    resp=np.asarray(response,dtype=np.float32)
+    if resp.shape!=ids.shape:
+        raise AssertionError('local threshold surface and response window mismatch')
+    lo=np.full(ids.shape,_DISABLE_DN,np.float64)
+    hi=np.full(ids.shape,_DISABLE_DN,np.float64)
+    applied=[]
+    for z in spec['bands']:
+        bid=int(z['band_id']);m=ids==bid
+        vals=resp[m]
+        vals=vals[vals<65000.]
+        if vals.size>=400:
+            try:
+                med,sigma,_=robust_stats(vals,_LOCAL_CFG)
+                lv,hv=_thresholds(med,sigma,_LOCAL_CFG)
+                lo[m]=float(lv);hi[m]=float(hv)
+            except ValueError:
+                pass
+        npx=int(np.count_nonzero(m))
+        if npx:
+            lm,lc,lx=float(lo[m].min()),float(np.median(lo[m])),float(lo[m].max())
+            hm,hc,hx=float(hi[m].min()),float(np.median(hi[m])),float(hi[m].max())
+        else:
+            lm=lc=lx=hm=hc=hx=_DISABLE_DN
+        applied.append(dict(band_id=bid,
+                            low_dn_min=lm,low_dn_median=lc,low_dn_max=lx,
+                            high_dn_min=hm,high_dn_median=hc,high_dn_max=hx,
+                            pixels=npx))
+    applied.append(dict(band_id=0,low_dn=_DISABLE_DN,high_dn=_DISABLE_DN,
+                        disabled=True,pixels=int(np.count_nonzero(ids==0))))
+    return lo,hi,applied
+
+
 def run_tile(tile:dict,rawmem:np.memmap,fused:np.memmap,
              pcfg:tuple,grade:SizeGradeConfig,j1:AssociationConfig,
              j2:ContinuousConfig,halo:int,dest:Path,
@@ -160,8 +213,8 @@ def run_tile(tile:dict,rawmem:np.memmap,fused:np.memmap,
              threshold_mode:str="b15_pixel",perband_spec:dict|None=None,
              residual_layers:tuple|None=None)->dict:
     # Contract first: refuse an unusable threshold surface before touching RAW.
-    if threshold_mode!="b15_pixel":
-        raise ValueError(f"threshold_mode {threshold_mode!r} is not supported; the official chain is b15_pixel")
+    if threshold_mode not in ("b15_pixel","local","local_adaptive"):
+        raise ValueError(f"threshold_mode {threshold_mode!r} is not supported; the official chain is b15_pixel or local")
     if perband_spec is None:
         raise ValueError('b15_pixel requires an explicit per-band H3 threshold spec')
     validate_threshold_spec(perband_spec)
@@ -195,7 +248,10 @@ def run_tile(tile:dict,rawmem:np.memmap,fused:np.memmap,
     from fast_state import STATE
     STATE.geometry(rect,(l,t,r,b))
     enabled=cfg.CASE03J4_EXTERNAL_CONTEXT_ENABLED
-    wlo,whi,band_usage=threshold_maps(perband_spec,l,t,r,b)
+    if threshold_mode in ("local","local_adaptive"):
+        wlo,whi,band_usage=local_threshold_maps(response,perband_spec,l,t,r,b)
+    else:
+        wlo,whi,band_usage=threshold_maps(perband_spec,l,t,r,b)
     if wlo.shape!=response.shape:raise AssertionError('threshold map/response mismatch')
     detection=process_one(local,response,wlo,whi,refine,seed,f,g,h,
                           context_provider=context_provider if enabled else None)
@@ -291,7 +347,7 @@ def run_tile(tile:dict,rawmem:np.memmap,fused:np.memmap,
         "cross_tile_merged":False,
         "precomputed_full_frame_response":True,
         "threshold_mode":threshold_mode,
-        "threshold_strategy":"H3_P95_P99_9_PER_BAND",
+        "threshold_strategy":("LOCAL_MEDIAN_MAD_PER_TILE" if threshold_mode in ("local","local_adaptive") else "H3_P95_P99_9_PER_BAND"),
         "threshold_bands_applied":json.dumps(band_usage,ensure_ascii=False),
         "window_low_dn_min_median_max":[float(wlo.min()),float(np.median(wlo)),float(wlo.max())],
         "window_high_dn_min_median_max":[float(whi.min()),float(np.median(whi)),float(whi.max())],
