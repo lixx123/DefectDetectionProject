@@ -4,10 +4,11 @@ Case03-J5 (NOT implemented here) alone will merge across core boundaries
 and assign final physical-defect IDs. This file deliberately never calls
 a global union-find and never claims whole-object completeness at tile edges.
 
-Thresholds: the only supported mode is b15_pixel, i.e. per-band H3 P95/P99.9
-values frozen by prepare_raw and expanded to a per-pixel float64 surface.
-There is no fixed 170/230 fallback and no scalar default: a missing or invalid
-spec fails before any detection work. Pixels outside EVAL keep the 65536
+Thresholds: two supported modes. local (median+MAD adaptive) is the default and
+recommended production mode; b15_pixel (per-band H3 P95/P99.9 values frozen by
+prepare_raw, explicit --threshold-mode global) is retained only as the comparison
+baseline. There is no fixed 170/230 fallback and no scalar default: a missing or
+invalid spec fails before any detection work. Pixels outside EVAL keep the 65536
 disable pair so the uint16 response can never cross it.
 Case03E2 anchored bounded refinements and the Case03-F/G/H gates are unchanged.
 

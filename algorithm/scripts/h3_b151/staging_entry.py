@@ -15,8 +15,8 @@ def main():
                    help='Explicit A/B override; omission uses user_config')
     p.add_argument('--high-quantile', type=float, choices=H3_HIGH_QUANTILES, default=.999,
                    help='Per-band H3 high quantile (default: 0.999)')
-    p.add_argument('--threshold-mode', choices=('global','local'), default='global',
-                   help='Threshold surface: global per-band percentile (default) or local median+MAD adaptive')
+    p.add_argument('--threshold-mode', choices=('global','local'), default='local',
+                   help='Threshold surface: local median+MAD adaptive (default) or global per-band percentile')
     a=p.parse_args()
     tm='b15_pixel' if a.threshold_mode=='global' else 'local'
     if a.edge_spots is not None:
