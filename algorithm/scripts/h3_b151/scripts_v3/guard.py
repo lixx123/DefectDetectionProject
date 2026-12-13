@@ -10,6 +10,10 @@ def activate(role):
  for key in ['TEMP','TMP','TMPDIR','MPLCONFIGDIR','PYTHONPYCACHEPREFIX']:
   p=OUT/'analysis_cache'/key.lower();p.mkdir(exist_ok=True);os.environ[key]=str(p)
  out=norm(OUT);code=[norm(ROOT/x) for x in ['src','scripts','config']];libs=norm(__import__('sysconfig').get_path('purelib'))
+ frozen_library_data=set()
+ if getattr(sys,'frozen',False):
+  morphology=Path(sys._MEIPASS)/'skimage/morphology'
+  frozen_library_data={norm(morphology/name) for name in ('disk_decompositions.npy','ball_decompositions.npy')}
  raw={norm(os.environ["B151_RAW"])}
  bh={norm(ROOT/'outputs'/x) for x in ['case03j4_global_cache/sample26_frame1_fused_blackhat_from_case02.npy','case03k6_frame2_fused_blackhat/run_20261012_frame26_2_frozen_kernels_v1/frame26_2_fused_blackhat_exact.npy']}
  def deny(p,reason):DENIED.append(dict(path=p,reason=reason));raise PermissionError(reason+': '+p)
@@ -28,7 +32,7 @@ def activate(role):
    if role=='detector':
     if inside(n,norm(ROOT/'outputs')) and not inside(n,out) and n not in bh:deny(n,'HISTORY_OR_GT_FORBIDDEN')
     if inside(n,norm(OUT/'qa_eval')) or 'human_approved' in n:deny(n,'GT_FORBIDDEN')
-    if n.endswith(('.csv','.npz','.npy','.json','.png','.xlsx')) and not inside(n,out) and n not in bh and not inside(n,libs) and not any(inside(n,x) for x in code):deny(n,'EXTERNAL_DETECTOR_DATA')
+    if n.endswith(('.csv','.npz','.npy','.json','.png','.xlsx')) and not inside(n,out) and n not in bh and not inside(n,libs) and n not in frozen_library_data and not any(inside(n,x) for x in code):deny(n,'EXTERNAL_DETECTOR_DATA')
    READS[n]=READS.get(n,0)+1
   elif event in ['os.mkdir','os.remove','os.rmdir','os.truncate','os.chmod','os.utime']:mutation(args[0])
   elif event in ['os.rename','os.replace']:mutation(args[0]);mutation(args[1])

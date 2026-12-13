@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, Q
     QSplitter, QTableView, QToolBar, QComboBox, QProgressBar, QFileDialog, QMessageBox,
     QDialog, QDialogButtonBox, QAbstractItemView, QHeaderView, QScrollArea, QApplication, QTabWidget, QPushButton)
 from ui.image_viewer import ImageViewer
+from ui.h3_inspection import h3_executable, start_h3
 from ui.runtime_errors import guarded_completion
 from ui.models.defect_table_model import DefectTableModel
 from ui.models.result_view_model import ImageCache, ViewMode, shown
@@ -67,6 +68,9 @@ class MainWindow(QMainWindow):
         self.controller = controller or InspectionController(parent=self)
         self.view_model = None
         self.raw = None
+        self._h3_running = False
+        self._h3_run = None
+        self._h3_controls = None
         self.raw_path = None
         self.saved = False
         self.cache = ImageCache()
@@ -144,6 +148,8 @@ class MainWindow(QMainWindow):
         self.resource_status = QLabel('图像区域 · F 适应窗口 · 1 原始像素比例 · 滚轮缩放 · 拖拽平移')
         self.resource_status.setWordWrap(True)
         ml.addWidget(self.resource_status)
+        self._contrast_host = QVBoxLayout()
+        ml.addLayout(self._contrast_host)
         self.viewer = ImageViewer()
         self.viewer.set_task_controller(self.controller)
         self.viewer.setMinimumSize(500, 300)
@@ -255,23 +261,26 @@ class MainWindow(QMainWindow):
         action('放大', lambda: self.viewer.zoom_by(1.25), view_menu, '+')
         action('缩小', lambda: self.viewer.zoom_by(0.8), view_menu, '-')
         self.box_action = action('疵病框', self.viewer.show_boxes, view_menu, check=True)
-        self.id_action = action('编号', self.viewer.show_ids, view_menu, check=False)
+        self.id_action = action('编号和尺寸', self.viewer.show_ids, view_menu, check=True)
+        action('工作条带 DN 对比度', self._show_band_contrast, view_menu, toolbar=False)
         self.mask_action = action('最终 mask', lambda _: self._switch_view(self.view_selector.currentText()), view_menu, check=True)
         action('关于', lambda: QMessageBox.information(self, '关于', '滤光片表面疵病自动检测与分析软件 V1.0.0\nschema 1.0\n'+self.controller.engine_status), help_menu, toolbar=False)
 
     def _refresh_actions(self):
-        self.engine_label.setText(self.controller.engine_status)
-        busy = self.controller.busy
+        engine_ready = h3_executable().is_file()
+        self.engine_label.setText('检测引擎：H3 局部阈值' if engine_ready else '检测引擎：缺少随包 H3 引擎')
+        busy = self.controller.busy or self._h3_running
         self.open_action.setEnabled(not busy)
         self.history_action.setEnabled(not busy)
         self.sync_ledger_action.setEnabled(not busy)
-        self.start_action.setEnabled(not busy and self.raw_path is not None and self.controller.engine_ready)
-        self.redetect_action.setEnabled(not busy and self.raw_path is not None and self.controller.engine_ready)
+        self.start_action.setEnabled(not busy and self.raw_path is not None and engine_ready)
+        self.redetect_action.setEnabled(self.start_action.isEnabled())
         self.save_action.setEnabled(not busy and self.view_model is not None and not self.saved)
         self.view_selector.setEnabled(not busy)
         self.mask_action.setEnabled(not busy)
 
     def _busy(self, busy):
+        busy = busy or self._h3_running
         self.activity.setVisible(busy)
         self.progress.setRange(0, 0 if busy else 1)
         self.progress.setVisible(busy)
@@ -280,6 +289,8 @@ class MainWindow(QMainWindow):
         if not busy:self._try_detail_image()
 
     def clear_result(self, *, keep_raw=False):
+        self._remove_h3_controls()
+        self._h3_run = None
         self.result_engine_label.clear()
         self._detail_revision+=1;self._detail_pending=False
         self.selection.set(None)
@@ -319,10 +330,41 @@ class MainWindow(QMainWindow):
         self.controller.open_raw(path)
 
     def _detect(self):
-        if self.raw_path and not self.controller.busy and self.controller.engine_ready:
-            self.clear_result(keep_raw=True)
-            self.statusBar().showMessage('正在执行自动检测…')
-            self.controller.detect(self.raw_path, self.raw)
+        if self.raw_path is None or self.controller.busy or self._h3_running:
+            return
+        # Keep the current view until the new result is ready.
+        start_h3(self, self.raw_path, on_busy=self._set_h3_running, on_result=self._show_h3_result)
+
+    def _set_h3_running(self, running):
+        self._h3_running = running
+        self._busy(self.controller.busy)
+
+    def _remove_h3_controls(self):
+        if self._h3_controls is not None:
+            self._h3_controls.cancel_selection()
+            self._contrast_host.removeWidget(self._h3_controls)
+            self._h3_controls.hide()
+            self._h3_controls.deleteLater()
+            self._h3_controls = None
+
+    def _show_h3_result(self, result, run):
+        self.clear_result(keep_raw=True)
+        self._h3_run = run
+        self.view_selector.blockSignals(True)
+        self.view_selector.setCurrentText(ViewMode.FINAL)
+        self.view_selector.blockSignals(False)
+        self.viewer.detail_enabled = False
+        self._h3_controls = result.install_controls(self.viewer, self)
+        self._contrast_host.addWidget(self._h3_controls)
+        self._h3_controls.refresh(fit=True)
+        self.viewer.raw_provider = self.raw
+        self.table_model.set_result(result)
+        self._populate_filters()
+        self.tabs.setCurrentIndex(0)
+        self.summary.setText(f'H3 检测完成 · 主候选 {len(result.defects)} · 待复核 {result.review_count}')
+        self.file_info.setText(f'{self.raw_path.name}\n结果目录：{run}')
+        self.resource_status.setText('四条带对比度 · 疵病框与原图对齐')
+        self._refresh_actions()
 
     def _request_filter_metadata(self):
         from ui.widgets.filter_metadata_dialog import FilterMetadataDialog
@@ -414,7 +456,7 @@ class MainWindow(QMainWindow):
             self.viewer.detail_enabled = True
             self.viewer.set_frame(DisplayFrame(image, self.raw.width, self.raw.height), fit=True)
             self.file_info.setText(f'{self.raw_path.name}\n{self.raw_path.stat().st_size:,} 字节\n{self.raw_path}')
-            self.summary.setText('RAW 已就绪 · 点击“开始检测”' if self.controller.engine_ready else 'RAW 可浏览 · 检测引擎不可用')
+            self.summary.setText('RAW 已就绪 · 点击“开始检测”' if h3_executable().is_file() else 'RAW 可浏览 · 检测引擎不可用')
             self.statusBar().showMessage(('RAW 已打开 · 显示 LUT：0–4095 DN → 8-bit') if self.controller.engine_ready else self.controller.engine_status)
         elif kind == 'result':
             vm, frame, saved = value
@@ -449,7 +491,37 @@ class MainWindow(QMainWindow):
                     self.load_history(dialog.result_id)
             QTimer.singleShot(0, choose)
 
+    def _show_band_contrast(self):
+        if self._h3_controls is not None:
+            self.view_selector.setCurrentText(ViewMode.FINAL)
+            self._h3_controls.show()
+            return
+        if self.view_model is None:
+            self.statusBar().showMessage('请先打开一份检测结果')
+            return
+        try:
+            inputs = self.view_model.band_contrast_inputs(self.raw)
+            from ui.widgets.band_contrast_dialog import BandContrastDialog
+            dialog = BandContrastDialog(*inputs, self.view_model.width, self.view_model.height,
+                                        self.view_model.overlays, self)
+            dialog.exec()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, '工作条带 DN 对比度', str(exc))
+
     def _switch_view(self, text):
+        if self._h3_controls is not None:
+            final = text == ViewMode.FINAL
+            self._h3_controls.cancel_selection()
+            self._h3_controls.setVisible(final)
+            if final:
+                self.viewer.detail_enabled = False
+                self._h3_controls.refresh()
+            elif self.raw:
+                from ui.models.result_view_model import DisplayFrame
+                self._apply_frame(DisplayFrame(self.raw.thumbnail(), self.raw.width, self.raw.height))
+            self.viewer.show_boxes(final and self.box_action.isChecked())
+            self.viewer.show_ids(final and self.id_action.isChecked())
+            return
         if self.view_model and not self.controller.busy:
             self.statusBar().showMessage('正在加载视图资源…')
             self.controller.view(self.view_model, ViewMode(text), self.raw, self.mask_action.isChecked())
@@ -459,14 +531,19 @@ class MainWindow(QMainWindow):
             self.controller.submit('frame',lambda:DisplayFrame(raw.thumbnail(),raw.width,raw.height),operation_name='view')
 
     def _table_selected(self, current, previous):
-        if current.isValid() and self.view_model:
+        if current.isValid() and self.table_model.view_model:
             source = self.proxy.mapToSource(current)
             defect_id = self.table_model.data(source, DefectTableModel.DefectIdRole)
             self.selection.set(defect_id)
 
     def _viewer_selected(self, defect_id):
-        if self.view_model and defect_id in self.view_model.by_id:
-            index = self.proxy.mapFromSource(self.table_model.index(self.view_model.by_id[defect_id], 0))
+        vm = self.table_model.view_model
+        if self._h3_run is not None and vm is not None:
+            row = next((i for i,row in enumerate(vm.defects) if row[0] == defect_id), None)
+        else:
+            row = self.view_model.by_id.get(defect_id) if self.view_model else None
+        if row is not None:
+            index = self.proxy.mapFromSource(self.table_model.index(row, 0))
             if not index.isValid():return
             self.table.setCurrentIndex(index)
             self.table.selectRow(index.row())
@@ -475,6 +552,12 @@ class MainWindow(QMainWindow):
 
     def _selection_changed(self,defect_id):
         self._detail_revision+=1;self._detail_pending=False
+        if self._h3_run is not None and defect_id is not None:
+            index = next((row for row in self.table_model.view_model.defects if row[0] == defect_id), None)
+            if index is not None:
+                self.viewer.select_defect(defect_id, center=True)
+                self.detail.setText(f'编号 {index[0]}\n面积 {index[5]} px²\n最大 Feret {index[7]:.1f} px\n条带 {index[9]}')
+                return
         if self.view_model is None or defect_id is None:
             self.viewer.selected_id=None
             for item in self.viewer.overlays.values():item.highlight(False)
@@ -492,10 +575,12 @@ class MainWindow(QMainWindow):
         return [self.proxy.index(i,0).data(DefectTableModel.DefectIdRole) for i in range(self.proxy.rowCount())]
 
     def _populate_filters(self):
-        vm=self.view_model
-        grades=list(dict.fromkeys(str(d.classification.size_grade) for d in vm.defects))
-        bands=list(dict.fromkeys([b.band_id for b in vm.result.roi_info.band_list]+[d.location.band_id or 'UNKNOWN' for d in vm.defects]))
-        types=list(dict.fromkeys(d.classification.defect_type or 'UNKNOWN' for d in vm.defects))
+        vm = self.table_model.view_model
+        values = [vm.values(i) for i in range(len(vm.defects))]
+        grades = list(dict.fromkeys(str(row[2]) for row in values))
+        bands = list(dict.fromkeys([*(b.band_id for b in self.view_model.result.roi_info.band_list if self.view_model),
+                                    *(row[9] or 'UNKNOWN' for row in values)])) if self.view_model else sorted({row[9] for row in values})
+        types = list(dict.fromkeys(row[1] or 'UNKNOWN' for row in values))
         for combo,values in [(self.filter_grade,grades),(self.filter_band,bands),(self.filter_type,types)]:
             combo.blockSignals(True);combo.clear();combo.addItem('全部',None)
             for value in values:combo.addItem('未分类' if combo is self.filter_type and value=='UNKNOWN' else value,value)
@@ -512,7 +597,7 @@ class MainWindow(QMainWindow):
         self._filter_changed()
 
     def _sync_filtered_overlays(self):
-        vm=self.view_model
+        vm=self.table_model.view_model
         ids=self._visible_ids() if vm else []
         if vm:
             visible=set(ids)
@@ -521,7 +606,7 @@ class MainWindow(QMainWindow):
                 self.table.clearSelection();self.table.setCurrentIndex(self.proxy.index(-1,-1));self.selection.set(None)
             elif self.selection.defect_id:
                 self.viewer.select_defect(self.selection.defect_id)
-        self.filter_count.setText(f'显示 {len(ids)} / {len(vm.defects) if vm else 0} 个最终疵病')
+        self.filter_count.setText(f"显示 {len(ids)} / {len(vm.defects) if vm else 0} 个{'主候选' if self._h3_run else '最终疵病'}")
         self._update_navigation()
 
     def _update_navigation(self,*args):
@@ -589,7 +674,7 @@ class MainWindow(QMainWindow):
         if self.tabs.currentIndex()==1:self.detail_page.image_status.setText(message)
 
     def closeEvent(self, event):
-        if self.controller.busy:
+        if self.controller.busy or self._h3_running:
             self.statusBar().showMessage('任务正在运行，暂不允许关闭；完成后可安全退出')
             event.ignore()
             return

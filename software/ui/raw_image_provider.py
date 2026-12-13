@@ -17,6 +17,10 @@ class RawImageProvider:
             return int(self._raw[y, x])
         return None
 
+    def dn_thumbnail(self, limit=2800):
+        step = max(1, int(np.ceil(max(self.width, self.height) / limit)))
+        return self._raw[::step, ::step].astype(np.uint16)
+
     def thumbnail(self, limit=2800):
         step = max(1, int(np.ceil(max(self.width, self.height) / limit)))
         sample = self._raw[::step, ::step]

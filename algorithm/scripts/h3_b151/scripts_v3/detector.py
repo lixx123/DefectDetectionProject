@@ -90,12 +90,16 @@ def export(inp,a,folder,objects,mapping,localrows,threshold_mode='b15_pixel'):
   x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);rx,ry,re,rb=max(0,x-16),max(0,y-16),min(11276,xx+16),min(9200,yy+16);ar=np.asarray(raw[ry:rb,rx:re],np.float32);g=np.uint8(np.clip((ar-lo)/max(hi-lo,1)*255,0,255));thumb=Image.fromarray(g).convert('RGB');z=ImageDraw.Draw(thumb);z.rectangle((x-rx,y-ry,xx-1-rx,yy-1-ry),outline='red',width=1);thumb.thumbnail((230,170));px=(k%6)*cellw;py=(k//6)*cellh;sheet.paste(thumb,(px,py+35));dd.text((px+4,py+2),o['new_id']+' '+o['grade'],fill='black');dd.text((px+4,py+16),'A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px'])+'px',fill='black')
  sheet.save(folder/'MEDIUM_LARGE_CONTACT_SHEET_AUTO_CANDIDATE.png')
  # 后处理仅分流展示，原总表、Mask、计量与检测调用保持不变。
- receipt=write_reports(folder,rows,bands,settings,gray,enabled=cfg.H3_SIZE_REVIEW_ENABLED)
+ from src.visualization.band_dn_preview import band_dn_preview
+ work_ids=np.load(inp['ids'],mmap_mode='r')
+ band_gray,dn_windows=band_dn_preview(raw,work_ids)
+ (folder/'BAND_DN_WINDOWS.json').write_text(json.dumps(dn_windows,indent=2),encoding='utf-8')
+ receipt=write_reports(folder,rows,bands,settings,band_gray,enabled=cfg.H3_SIZE_REVIEW_ENABLED)
  logging.info('Size review: total=%d normal=%d review=%d primary_boxes=%d oversized_hidden=%d classify=%.6fs',receipt['total'],receipt['normal'],receipt['review'],len(primary_rows),oversized,receipt['classification_seconds'])
  if cfg.H3_SIZE_REVIEW_ENABLED and cfg.H3_EDGE_SPOTS_ENABLED:
   from src.detection.edge_attached_spots import EdgeSpotSettings
   from src.visualization.edge_spot_report import write_edge_spots
-  edge_receipt=write_edge_spots(folder,rows,bands,raw,gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS))
+  edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS))
   logging.info('Edge spots: children=%d total=%.3fs',edge_receipt['children'],edge_receipt['total_seconds'])
  return rows
 def _feret(m):

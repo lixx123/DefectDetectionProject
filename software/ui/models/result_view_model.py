@@ -32,6 +32,7 @@ class Overlay:
     measurement_bbox: tuple
     display_bbox: tuple
     grade: str
+    length_px: float | None = None
 
     @property
     def bbox(self):
@@ -92,7 +93,7 @@ class ResultViewModel:
             if b is not None:
                 measurement = (b.x0, b.y0, b.x1, b.y1)
                 overlays.append(Overlay(d.identity.defect_id, measurement,
-                    display_bbox(measurement, self.width, self.height), str(d.classification.size_grade)))
+                    display_bbox(measurement, self.width, self.height), str(d.classification.size_grade), d.geometry.length_px))
         return overlays
 
     def values(self, row):
@@ -163,6 +164,26 @@ class ResultViewModel:
         if image.isNull():
             raise ValueError(f'无法读取显示资源：{path.name}')
         return image.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation)
+
+    def band_contrast_inputs(self, raw):
+        if raw is None or (raw.width, raw.height) != (self.width, self.height):
+            raise ValueError('请先打开此检测结果对应的 RAW 文件')
+        digest = getattr(self.result.input_info, 'sha256', None)
+        with raw.path.open('rb') as stream:
+            if not digest or hashlib.file_digest(stream, 'sha256').hexdigest().lower() != digest.lower():
+                raise ValueError('当前 RAW 与检测结果记录的文件指纹不一致')
+        sample = raw.dn_thumbnail()
+        size = QSize(sample.shape[1], sample.shape[0])
+        ids = np.zeros(sample.shape, dtype=np.uint8)
+        masks = self.result.intermediate_results.band_masks
+        for index, (band, ref) in enumerate(sorted(masks.items()), 1):
+            mask = self._image(ref, size)
+            if mask is None:
+                raise ValueError(f'条带 {band} 的掩膜不可用')
+            mask = mask.convertToFormat(QImage.Format.Format_Grayscale8)
+            pixels = np.frombuffer(mask.constBits(), np.uint8).reshape(mask.height(), mask.bytesPerLine())
+            ids[pixels[:, :mask.width()] > 0] = index
+        return sample, ids
 
     def frame(self, mode, raw=None, final_mask=True):
         factor = min(1, 2800 / max(self.width, self.height))

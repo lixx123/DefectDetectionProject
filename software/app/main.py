@@ -12,6 +12,9 @@ def main():
     window.show()
     if "--smoke-test" in sys.argv:
         def check():
+            if window.controller.busy:
+                QTimer.singleShot(200, check)
+                return
             if not window.isVisible():
                 app.exit(1)
                 return
@@ -22,6 +25,7 @@ def main():
                 if not window.grab().save(str(dest)):
                     app.exit(2)
                     return
+            window.close()
             app.exit(0)
         QTimer.singleShot(800, check)
     return app.exec()

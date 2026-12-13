@@ -9,6 +9,7 @@ import numpy as np
 from src.detection.size_review import classify
 from src.detection.edge_attached_spots import split_parent
 from src.detection.case03i_size_grade import max_feret_centers_px
+from src.visualization.candidate_overlay import draw_candidates
 
 
 def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings):
@@ -65,12 +66,14 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings):
         fields=list(dict.fromkeys(k for q in unresolved for k in q)) or ['parent_id','proposal_bbox','reason']
         writer=csv.DictWriter(f,fields);writer.writeheader();writer.writerows(unresolved)
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',20)
-    im=Image.fromarray(gray).convert('RGB');draw=ImageDraw.Draw(im)
-    for row in primary:
-        x,y,X,Y=row['bbox'];draw.rectangle((x//4,y//4,(X-1)//4,(Y-1)//4),outline='lime' if row['parent_id'] else 'cyan',width=2 if row['parent_id'] else 1)
+    im=Image.fromarray(gray).convert('RGB')
+    draw_candidates(im, (
+        (row['bbox'], row['feret_px'], row['grade'])
+        for row in primary
+    ))
     page=Image.new('RGB',(im.width,im.height+80),'white');page.paste(im,(0,80));d=ImageDraw.Draw(page)
     d.text((8,8),f'主候选 {len(primary)}：原正常 {len(primary)-len(details)}，边缘暗斑子对象 {len(details)}；待复核残余 {len(remainders)}',font=font,fill='black')
-    d.text((8,42),'绿框为自动分离候选；原始对象保留，残余不能当作无疵病。',font=font,fill='black');page.save(folder/'EDGE_PRIMARY.png')
+    d.text((8,42),'尺寸等级：蓝色 小；黄色 中；粉红色 大；灰白色 未分级。',font=font,fill='black');page.save(folder/'EDGE_PRIMARY.png')
     # Compact before/after sheet; per-crop stretch is identical across columns.
     sheet=Image.new('RGB',(768,max(1,len(details))*300),'white');d=ImageDraw.Draw(sheet)
     for index,(row,mask,source,pbox) in enumerate(details):
