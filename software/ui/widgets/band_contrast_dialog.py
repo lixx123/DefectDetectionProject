@@ -4,7 +4,7 @@ from PySide6.QtCore import QTimer
 from math import ceil, floor
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QLabel, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QDialog, QStackedWidget, QComboBox, QLabel, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ui.image_viewer import ImageViewer
@@ -23,8 +23,15 @@ class BandContrastControls(QWidget):
         self._pick_buttons = {}
         self.viewer = viewer
         layout = QVBoxLayout(self)
-        settings = QFormLayout()
-        layout.addLayout(settings)
+        layout.setContentsMargins(0, 0, 0, 0)
+        line = QHBoxLayout()
+        layout.addLayout(line)
+        self.selector = QComboBox()
+        settings = QStackedWidget()
+        line.addWidget(self.selector)
+        line.addWidget(settings, 1)
+        self.selector.currentIndexChanged.connect(settings.setCurrentIndex)
+
         for band in sorted(int(i) for i in np.unique(band_ids) if i):
             values = sample[band_ids == band]
             limits = np.percentile(values, [0.5, 99.5])
@@ -44,8 +51,8 @@ class BandContrastControls(QWidget):
             row = QWidget()
             fields = QHBoxLayout(row)
             fields.setContentsMargins(0, 0, 0, 0)
-            minimum.setPrefix('最小 DN ')
-            maximum.setPrefix('最大 DN ')
+            minimum.setPrefix('低 ')
+            maximum.setPrefix('高 ')
             fields.addWidget(minimum)
             fields.addWidget(maximum)
             reset = QPushButton('自动')
@@ -57,12 +64,14 @@ class BandContrastControls(QWidget):
             pick.toggled.connect(lambda enabled, b=band: self._pick(b, enabled))
             fields.addWidget(pick)
             self._pick_buttons[band] = pick
-            settings.addRow(f'条带 {band}', row)
+            settings.addWidget(row)
+            self.selector.addItem(f'条带 {band}', band)
             self.controls[band] = (minimum, maximum)
         if not self.controls:
             raise ValueError('没有可显示的工作条带')
         self.hint = QLabel('')
         self.hint.hide()
+        self.selector.currentIndexChanged.connect(lambda _: self.cancel_selection())
         layout.addWidget(self.hint)
         viewer.region_selected.connect(self._apply_region)
 
@@ -126,6 +135,8 @@ class BandContrastControls(QWidget):
         image = QImage(gray.data, gray.shape[1], gray.shape[0], gray.strides[0],
                        QImage.Format.Format_Grayscale8).copy()
         self.viewer.set_frame(DisplayFrame(image, self.width_px, self.height_px), fit=fit)
+        if hasattr(self, 'after_frame'):
+            self.after_frame()
 
 
 class BandContrastDialog(QDialog):

@@ -24,6 +24,8 @@ class H3Result:
     overlays: list
     defects: list
     review_count: int
+    folder: Path
+    records: list
 
     def values(self, row):
         return self.defects[row]
@@ -62,7 +64,9 @@ def load_h3_result(raw_path, run):
     receipt = json.loads((folder / 'edge_spot_receipt.json').read_text(encoding='utf-8'))
     if len(defects) != receipt['primary_count']:
         raise ValueError('H3 候选表与回执数量不一致')
-    return H3Result(sample, ids, raw.width, raw.height, overlays, defects, receipt['review_count'])
+    from ui.h3_views import load_regions
+    records = load_regions(folder, rows, receipt, raw.width, raw.height)
+    return H3Result(sample, ids, raw.width, raw.height, overlays, defects, receipt['review_count'], folder, records)
 
 
 def h3_executable():

@@ -1,4 +1,4 @@
-"""Exercise the exact packaged GUI action with a known 048-L RAW."""
+"""Exercise packaged GUI with the reference 048-L or 181 RAW."""
 import json
 from pathlib import Path
 
@@ -9,6 +9,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
 from ui.main_window import MainWindow
+from ui.models.result_view_model import ViewMode
 
 
 def run(raw_path, output):
@@ -30,6 +31,16 @@ def run(raw_path, output):
         app.processEvents()
         controls = window._h3_controls
         assert window.tabs.currentIndex() == 0
+        if '181号' in str(raw_path):
+            try:
+                verify_181(window, result, result_path, out)
+                window.close()
+                app.exit(0)
+            except Exception:
+                import traceback
+                (out / 'failure.txt').write_text(traceback.format_exc(), encoding='utf8')
+                app.exit(1)
+            return
         assert len(window.viewer.overlays) == window.proxy.rowCount() == 92
         assert set(controls.controls) == {1, 2, 3, 4}
         before = pixels(window)
@@ -48,6 +59,7 @@ def run(raw_path, output):
         app.processEvents()
         a = window.viewer.mapFromScene(left * 4, (mid - 9) * 4)
         b = window.viewer.mapFromScene(right * 4, (mid + 9) * 4)
+        controls.selector.setCurrentIndex(1)
         controls._pick_buttons[2].click()
         QTest.mousePress(window.viewer.viewport(), Qt.MouseButton.LeftButton, pos=a)
         QTest.mouseMove(window.viewer.viewport(), b)
@@ -89,3 +101,60 @@ def run(raw_path, output):
     QTimer.singleShot(0, start)
     QTimer.singleShot(300_000, lambda: app.exit(2))
     return app.exec()
+
+
+def verify_181(w,r,run,out):
+    app=QApplication.instance()
+    def shot(name):
+        for _ in range(3):
+            app.processEvents()
+        assert w.grab().save(str(out/(name+'.png')))
+    shot('main')
+    assert len(r.defects)==110 and r.review_count==4
+    assert len(w.viewer.mask_items)==110
+    w.mask_action.trigger()
+    assert not w.viewer.mask_items
+    w.mask_action.trigger()
+    controls=w._h3_controls
+    controls.selector.setCurrentIndex(1)
+    hi=controls.controls[2][1]
+    old=hi.value()
+    hi.setValue(old-10)
+    assert len(w.viewer.mask_items)==110
+    hi.setValue(old)
+    for mode in ViewMode:
+        w.view_selector.setCurrentText(mode)
+        shot(mode.name)
+        assert len(w.viewer.mask_items)==(110 if mode==ViewMode.FINAL else 0)
+        if mode in (ViewMode.BAND,ViewMode.ROI):
+            image=w.viewer.base_item.pixmap().toImage()
+            import numpy as np
+            y,x=np.argwhere(r.band_ids==1)[0]
+            assert image.pixelColor(int(x),int(y)).name()==('#ffffff' if mode==ViewMode.ROI else '#2377b1')
+    w.view_selector.setCurrentText(ViewMode.FINAL)
+    w.filter_band.setCurrentIndex(1)
+    assert len(w.viewer.mask_items)==w.proxy.rowCount()<110
+    w.clear_filters()
+    w._viewer_selected('003')
+    assert w.tabs.widget(1).items.currentRow()==2
+    for i in range(1,5):
+        w.tabs.setCurrentIndex(i)
+        shot('page'+str(i))
+    from PySide6.QtWidgets import QTableWidget
+    stats=w.tabs.widget(2).findChild(QTableWidget)
+    assert stats.item(stats.rowCount()-1,stats.columnCount()-2).text()=='110'
+    assert 'primary_count' in w.tabs.widget(3).toPlainText()
+    page=w.tabs.widget(4)
+    assert page.items.count()==4
+    page.path=out/'review_test.json'
+    page.choice.setCurrentIndex(1)
+    page.save()
+    assert json.loads(page.path.read_text('utf8'))[page.records[0].key]=='确认疵病'
+    w.tabs.setCurrentIndex(0)
+    size=w.viewer.height()
+    w.focus_action.trigger()
+    shot('large')
+    assert w.viewer.height()>size
+    (out/'qa.json').write_text(json.dumps(dict(run=str(run),primary=110,review=4,area=sum(d[5] for d in r.defects),height=size,large=w.viewer.height()),ensure_ascii=False),encoding='utf8')
+    w.clear_result()
+    assert w.tabs.widget(1)==w.detail_page
