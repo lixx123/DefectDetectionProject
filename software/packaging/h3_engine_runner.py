@@ -16,4 +16,8 @@ def main():
 
 
 if __name__ == '__main__':
+    # Dispatch PyInstaller worker arguments before entering the RAW CLI.
+    import multiprocessing
+    multiprocessing.freeze_support()
+    sys._h3_spawn_ready = True
     main()

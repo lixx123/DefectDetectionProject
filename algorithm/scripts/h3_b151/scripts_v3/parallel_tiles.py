@@ -7,7 +7,9 @@ from contextlib import contextmanager
 
 
 def worker_count(limit, tile_count, qa):
-    if qa or tile_count < 128 or mp.current_process().daemon or getattr(sys, 'frozen', False):
+    if getattr(sys, 'frozen', False) and not getattr(sys, '_h3_spawn_ready', False):
+        return 1
+    if qa or tile_count < 128 or mp.current_process().daemon:
         return 1
     return max(1, min(limit, os.cpu_count() or 1))
 
@@ -59,7 +61,7 @@ def _batch(inp, strategy, mode, tiles, folder, threshold_mode):
             for tile in tiles
         ]
     if d.timings.STATS['stack_leftover'] or d.guard.DENIED:
-        raise RuntimeError('J4 worker audit failed')
+        raise RuntimeError(f'J4 worker audit failed: {d.guard.DENIED[:3]}, timers={d.timings.STATS}')
     return dict(statuses=statuses, masks=dict(d.store.MASKS), rows=dict(d.store.ROWS),
                 counts=d.STATE.counts.copy(), params=d.STATE.params.copy(),
                 events=d.store.EVENTS.copy(), timers=dict(d.timings.DATA),

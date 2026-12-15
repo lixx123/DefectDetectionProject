@@ -14,6 +14,9 @@ def activate(role):
  if getattr(sys,'frozen',False):
   morphology=Path(sys._MEIPASS)/'skimage/morphology'
   frozen_library_data={norm(morphology/name) for name in ('disk_decompositions.npy','ball_decompositions.npy')}
+  # Frozen workers probe NumPy installation metadata during library import.
+  from importlib.metadata import version
+  frozen_library_data.add(norm(Path(sys._MEIPASS)/f"numpy-{version('numpy')}.dist-info"/'direct_url.json'))
  raw={norm(os.environ["B151_RAW"])}
  bh={norm(ROOT/'outputs'/x) for x in ['case03j4_global_cache/sample26_frame1_fused_blackhat_from_case02.npy','case03k6_frame2_fused_blackhat/run_20261012_frame26_2_frozen_kernels_v1/frame26_2_fused_blackhat_exact.npy']}
  def deny(p,reason):DENIED.append(dict(path=p,reason=reason));raise PermissionError(reason+': '+p)

@@ -53,6 +53,10 @@ def test_worker_limits(monkeypatch):
         assert pool is None
     monkeypatch.setattr(sys, 'frozen', True, raising=False)
     assert module.worker_count(4, 300, False) == 1
+    monkeypatch.setattr(sys, '_h3_spawn_ready', True, raising=False)
+    assert module.worker_count(4, 300, False) == 2
+    assert module.worker_count(4, 300, True) == 1
+    assert module.worker_count(4, 127, False) == 1
 
 
 @pytest.mark.parametrize('mode', ['FAST', 'QA'])
@@ -71,3 +75,34 @@ def test_source_and_bridge_roundtrip(tmp_path, monkeypatch, mode):
     assert not store.load('tile')[0].flags.writeable
     assert (tmp_path/'tile_masks/tile.npz').exists() == (mode == 'QA')
     store.reset('FAST', tmp_path)
+
+
+def test_frozen_worker_metadata_is_scoped(tmp_path):
+    # Audit hooks persist for the interpreter lifetime, so isolate this check.
+    import subprocess
+    subprocess.run([sys.executable, '-c', """
+import os, sys
+from pathlib import Path
+from importlib.metadata import version
+sys.path.insert(0, sys.argv[1])
+root = Path(sys.argv[2])
+out = root / 'run'
+(out / 'analysis_cache').mkdir(parents=True)
+os.environ.update(B151_RUN_OUTPUT=str(out), B151_RAW=str(root / 'sample.raw'))
+sys.frozen = True
+sys._MEIPASS = str(root)
+import guard
+metadata = root / f"numpy-{version('numpy')}.dist-info" / 'direct_url.json'
+metadata.parent.mkdir()
+metadata.write_text('{}')
+guard.activate('detector')
+assert metadata.read_text() == '{}'
+for path, mode in [(metadata, 'w'), (metadata.with_name('other.json'), 'r'),
+                   (root / 'direct_url.json', 'r'), (root / 'other.raw', 'r')]:
+    try:
+        open(path, mode).close()
+    except PermissionError:
+        continue
+    raise AssertionError(path)
+assert len(guard.DENIED) == 4
+""", str(CHAIN), str(tmp_path)], check=True)
