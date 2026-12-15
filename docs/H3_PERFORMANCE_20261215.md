@@ -27,3 +27,15 @@
 | 048 左图 | 92 | 4 | 332/332 | 312 |
 
 本地测试目录 H3_MP_20261215，证据为 wall.txt、parity181.json、gui181.json、gui048.json、qa181/qa.json 和 qa048/receipt.json。未纳入仓库。上述结果验证样品输出一致性，不能据此推断真实召回率。未发布到正式工程。
+
+## 软件与算法版本对应关系
+
+- 算法及软件源码位于同一仓库的 `algorithm/` 和 `software/`。本次代码截至 `0a268f13aa0dd249cf265b91447577e42f85c50a`。
+- GUI 沿用 cd28160 构建的主程序，包含 aed1d52 的附加页面、精确掩膜及紧凑 DN 控件。软件改动集中在独立引擎入口，解决打包后 J4 只能串行运行的问题。
+- 多进程测试包 VERSION.txt 中的 cd28160 + frozen multiprocessing 表示基线加兼容性修改。包内 79 个算法 Python 和 JSON 文件与 0a268f1 逐文件一致。运行时需保留整个 DefectInspectionSoftware 文件夹。
+- 181 同机单次引擎墙钟耗时降低约 30.1%，两张图共 678 个对比文件一致。未实施后续小目标补回、阈值调整或合并规则变更。
+
+| 测试包文件 | SHA-256 |
+| --- | --- |
+| DefectInspectionSoftware.exe | 1B8A5C682EBC2EAD10BA2F3B25249C85F03D8C72AC8AF10A3AA103D235930DD9 |
+| h3_engine/h3_engine.exe | DA789659C0159C09FEC7D8E8B7444EE11D816E08C146FD4A101554EB6FF3439E |
