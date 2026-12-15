@@ -183,21 +183,22 @@ def local_threshold_maps(response:np.ndarray,spec:dict,l:int,t:int,r:int,b:int):
     applied=[]
     for z in spec['bands']:
         bid=int(z['band_id']);m=ids==bid
-        vals=resp[m]
-        vals=vals[vals<65000.]
-        if vals.size>=400:
-            try:
-                med,sigma,_=robust_stats(vals,_LOCAL_CFG)
-                lv,hv=_thresholds(med,sigma,_LOCAL_CFG)
-                lo[m]=float(lv);hi[m]=float(hv)
-            except ValueError:
-                pass
+        # 此窗口内同一条带的阈值为常数，直接记录，避免为审计重复提取像素。
         npx=int(np.count_nonzero(m))
-        if npx:
-            lm,lc,lx=float(lo[m].min()),float(np.median(lo[m])),float(lo[m].max())
-            hm,hc,hx=float(hi[m].min()),float(np.median(hi[m])),float(hi[m].max())
-        else:
-            lm=lc=lx=hm=hc=hx=_DISABLE_DN
+        lm=hm=_DISABLE_DN
+        if npx>=400:
+            vals=resp[m]
+            vals=vals[vals<65000.]
+            if vals.size>=400:
+                try:
+                    med,sigma,_=robust_stats(vals,_LOCAL_CFG)
+                    lv,hv=_thresholds(med,sigma,_LOCAL_CFG)
+                    lm,hm=float(lv),float(hv)
+                    lo[m]=lm;hi[m]=hm
+                except ValueError:
+                    pass
+        lc=lx=lm
+        hc=hx=hm
         applied.append(dict(band_id=bid,
                             low_dn_min=lm,low_dn_median=lc,low_dn_max=lx,
                             high_dn_min=hm,high_dn_median=hc,high_dn_max=hx,

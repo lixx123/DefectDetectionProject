@@ -24,14 +24,17 @@ def main():
         user_config.H3_EDGE_SPOTS_ENABLED = a.edge_spots == 'on'
     raw=a.input.resolve(strict=True)
     output=a.run_output.resolve()
-    inp,plan=prepare(raw,output/'input',high_quantile=a.high_quantile)
     os.environ['B151_RUN_OUTPUT']=str(output)
     os.environ['B151_RAW']=str(raw)
-    (output/'analysis_cache').mkdir()
+    (output/'analysis_cache').mkdir(parents=True)
     sys.path.insert(0,str(Path(__file__).resolve().parent/'scripts_v3'))
-    import detector
-    logging.basicConfig(level=logging.INFO)
-    detector.one(inp,'A1','MEDIUM_LARGE_FAST',plan,threshold_mode=tm)
+    from config import user_config
+    from parallel_tiles import prepare_workers
+    with prepare_workers(user_config.H3_J4_WORKERS) as pool:
+        inp,plan=prepare(raw,output/'input',high_quantile=a.high_quantile)
+        import detector
+        logging.basicConfig(level=logging.INFO)
+        detector.one(inp,'A1','MEDIUM_LARGE_FAST',plan,threshold_mode=tm,pool=pool)
     # 大内存中间残差层(Gaussian22/Closing61/DoG, 约1.2GB)可由 RAW 重算，
     # 检测完成后删除，只保留必要结果(最终对象CSV/精确mask/图/指标)。
     for _name in ('residual_gaussian22.npy','residual_closing61.npy','dog.npy'):

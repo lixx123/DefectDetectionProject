@@ -85,7 +85,7 @@ def _refinement_by_H_seed(
     source:str,response:np.ndarray,
     local_labels:np.ndarray,local_stats:np.ndarray,
     low:float,high:float,
-    cfg:FusionConfig,policy:HSeedConfig,seedindex=None
+    cfg:FusionConfig,policy:HSeedConfig,seedindex=None,component_sizes=None
 )->tuple[np.ndarray|None,dict]:
     """Retrieve an already-computed LOCAL method component from an H anchor."""
     info={"source":source,"H_local_label":Hlabel,
@@ -128,9 +128,11 @@ def _refinement_by_H_seed(
     if len(others):
         competitor_ids,competitor_counts=np.unique(
             others,return_counts=True)
+        sizes = (local_stats_competitor_area(labels,competitor_ids)
+                 if component_sizes is None else component_sizes[competitor_ids])
         is_competing=np.any(
             (competitor_ids!=Hlabel) &
-            (local_stats_competitor_area(labels,competitor_ids)>=
+            (sizes>=
                policy.min_competing_H_area_px) &
             (competitor_counts>=policy.max_competing_H_overlap_px))
         if is_competing:
@@ -207,6 +209,7 @@ def detect_window_H_seeded(
         raise ValueError("H seeds below local high threshold surface")
     labels,Hstats,centroids,Haudit=_H_component_catalog(H,S,fused,components)
     count=len(Haudit)
+    component_sizes=Hstats[:,cv2.CC_STAT_AREA]
     if count>policy.max_output_regions_per_window:
         raise RuntimeError(f"H seed overflow {count}: refusing silent truncation")
 
@@ -287,7 +290,7 @@ def detect_window_H_seeded(
             mask,log=_refinement_by_H_seed(
                 raw,H,labels,j,Hmask,source,method["response"],
                 method["CClabels"],method["CCstats"],method["low"],
-                method["high"],cfg,policy,seedindex)
+                method["high"],cfg,policy,seedindex,component_sizes)
             if (policy.enable_bounded_extension_fallback and mask is None
                 and area>=3 and log["status"] in {
                     "rejected_source_component_touches_window_edge",
@@ -299,7 +302,7 @@ def detect_window_H_seeded(
                 )
                 rescued,diag=rescue_bounded_H_extension(
                     H,Hmask,labels,method["response"],method["low"],
-                    owner_label=j,
+                    owner_label=j,component_sizes=component_sizes,
                     radius_px=policy.bounded_fallback_radius_px,
                     max_area_multiplier=policy.bounded_fallback_max_area_ratio
                 )

@@ -122,7 +122,7 @@ def prepare(path, out, *, high_quantile=.999):
         sl[mask]=b['band_id']
     detect=np.where((region==2)&(ids==stats),ids,0)
     out.mkdir(parents=True,exist_ok=False)
-    bh,timing=compute_fused(raw,out/'fused.npy')
+    bh,timing=compute_fused(raw,out/'fused.npy',workers=min(4,os.cpu_count() or 1))
     specs={'A1':[]};rects=[];counts=[]
     for b in geometry['bands']:
         bid=b['band_id'];q=stats==bid;d=detect==bid

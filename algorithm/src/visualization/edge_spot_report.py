@@ -12,7 +12,7 @@ from src.detection.case03i_size_grade import max_feret_centers_px
 from src.visualization.candidate_overlay import draw_candidates
 
 
-def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings):
+def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *, save_png=None):
     start=time.perf_counter();folder=Path(folder)
     tags=classify(rows,bands,size_settings)
     parents=[r for r,t in zip(rows,tags) if t['review_status']=='SIZE_REVIEW']
@@ -25,6 +25,8 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings):
         (folder/'edge_spot_receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
         return receipt
     from PIL import Image,ImageDraw,ImageFont
+    if save_png is None:
+        save_png=Image.Image.save
     import cv2
     maskdir=folder/'EDGE_PARTITION_MASKS';maskdir.mkdir()
     primary=[dict(id=r['new_id'],parent_id='',bbox=json.loads(r['bbox_xyxy_exclusive']),
@@ -73,7 +75,7 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings):
     ))
     page=Image.new('RGB',(im.width,im.height+80),'white');page.paste(im,(0,80));d=ImageDraw.Draw(page)
     d.text((8,8),f'主候选 {len(primary)}：原正常 {len(primary)-len(details)}，边缘暗斑子对象 {len(details)}；待复核残余 {len(remainders)}',font=font,fill='black')
-    d.text((8,42),'尺寸等级：蓝色 小；黄色 中；粉红色 大；灰白色 未分级。',font=font,fill='black');page.save(folder/'EDGE_PRIMARY.png')
+    d.text((8,42),'尺寸等级：蓝色 小；黄色 中；粉红色 大；灰白色 未分级。',font=font,fill='black');save_png(page,folder/'EDGE_PRIMARY.png')
     # Compact before/after sheet; per-crop stretch is identical across columns.
     sheet=Image.new('RGB',(768,max(1,len(details))*300),'white');d=ImageDraw.Draw(sheet)
     for index,(row,mask,source,pbox) in enumerate(details):
@@ -90,7 +92,7 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings):
             sheet.paste(Image.fromarray(vis).resize((256,256)),(col*256,index*300+44))
         d.text((5,index*300+2),row['id']+f"  A={row['area_px']}px² L={row['feret_px']:.2f}px",font=font,fill='black')
         for col,label in enumerate(['原始RAW','原大对象源轮廓','分离后独立候选']):d.text((col*256+5,index*300+23),label,font=font,fill='black')
-    sheet.save(folder/'EDGE_SPOT_DETAILS.png')
+    save_png(sheet,folder/'EDGE_SPOT_DETAILS.png')
     unresolved_html='<h2>未自动分离的局部提议（均保留于残余）</h2><p>坐标为RAW像素，右下不含；不能把未分离理解为无疵病。</p><table border="1"><tr><th>父对象</th><th>局部范围</th><th>原因</th></tr>'
     for q in unresolved:
         unresolved_html+='<tr>'+''.join('<td>'+html.escape(str(q[k]))+'</td>' for k in ['parent_id','proposal_bbox','reason'])+'</tr>'

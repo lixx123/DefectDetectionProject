@@ -35,10 +35,14 @@ def targets():
  for module in list(sys.modules.values()):
   file=getattr(module,'__file__',None)
   if not file:continue
-  resolved=Path(file).resolve()
-  if not (resolved.is_relative_to(PROJECT_ROOT/'src') or resolved.is_relative_to(CHAIN_ROOT)):continue
+  resolved=None
   for name,value in list(vars(module).items()):
-   if not callable(value) or getattr(value,'__name__','') not in NAMES:continue
+   if not callable(value):continue
+   function_name=getattr(value,'__name__',None)
+   if not isinstance(function_name,str) or function_name not in NAMES:continue
+   if resolved is None:
+    resolved=Path(file).resolve()
+    if not (resolved.is_relative_to(PROJECT_ROOT/'src') or resolved.is_relative_to(CHAIN_ROOT)):break
    if getattr(value,'__timings_wrapped__',False):continue
    key=(getattr(value,'__module__','?'),value.__name__)
    found.setdefault((module,name),key)

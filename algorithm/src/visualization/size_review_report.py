@@ -18,7 +18,7 @@ def partition_rows(rows,bands,settings,enabled=True):
     assert len(normal)+len(review)==len(rows)
     return all_rows,normal,review,dict(enabled=enabled,settings=asdict(settings),total=len(rows),normal=len(normal),review=len(review),classification_seconds=elapsed,mask_policy='UNCHANGED_ALL_OBJECTS_RETAINED',ratio_scope='source bbox projected conservative envelope, not exact rotated mask')
 
-def write_reports(folder,rows,bands,settings,gray,enabled=True):
+def write_reports(folder,rows,bands,settings,gray,enabled=True,*,save_png=None):
     """Reuse the export's gray preview and preprocessing geometry; no RAW reread."""
     from PIL import Image,ImageDraw,ImageFont
     folder=Path(folder);start=time.perf_counter()
@@ -27,6 +27,8 @@ def write_reports(folder,rows,bands,settings,gray,enabled=True):
     for name,data in [('SIZE_ALL_CANDIDATES.csv',all_rows),('SIZE_NORMAL_CANDIDATES.csv',normal),('SIZE_REVIEW_CANDIDATES.csv',review)]:
         with (folder/name).open('w',encoding='utf-8-sig',newline='') as f:
             w=csv.DictWriter(f,fields);w.writeheader();w.writerows(data)
+    if save_png is None:
+        save_png=Image.Image.save
     images=[]
     font=ImageFont.truetype('C:/Windows/Fonts/msyh.ttc',22)
     for name,data,title in [('SIZE_NORMAL.png',normal,'正常尺寸候选'),('SIZE_REVIEW.png',review,'超限待复核：不是已确认误报')]:
@@ -37,7 +39,7 @@ def write_reports(folder,rows,bands,settings,gray,enabled=True):
         ))
         page=Image.new('RGB',(im.width,im.height+80),'white');page.paste(im,(0,80));d=ImageDraw.Draw(page)
         d.text((8,8),f'{title} {len(data)}；总候选{len(rows)}，待复核{len(review)}',font=font,fill='black')
-        d.text((8,42),'尺寸等级：蓝色 小；黄色 中；粉红色 大；灰白色 未分级。',font=font,fill='black');page.save(folder/name);images.append(name)
+        d.text((8,42),'尺寸等级：蓝色 小；黄色 中；粉红色 大；灰白色 未分级。',font=font,fill='black');save_png(page,folder/name);images.append(name)
     body=f'<meta charset="utf-8"><title>尺寸待复核</title><h1>总候选 {len(rows)} · 正常尺寸 {len(normal)} · 待复核 {len(review)}</h1><p>尺寸只是复核触发条件，不是真假判定。未删除对象或像素；必须同时检查待复核列表。</p>'
     body+='<p><a href="MEDIUM_LARGE_RAW_BOXES_AUTO_CANDIDATE.png">全部原候选图</a> · <a href="SIZE_ALL_CANDIDATES.csv">全部候选表</a> · <a href="SIZE_REVIEW_CANDIDATES.csv">待复核表</a></p>'
     for name in images:body+=f'<a href="{name}"><img src="{name}" style="max-width:100%"></a>'

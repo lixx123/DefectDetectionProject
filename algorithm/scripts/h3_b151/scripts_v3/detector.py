@@ -31,15 +31,32 @@ def j5(plan,raw,pp,policy):
  objects,mapping,meta=J5.reconcile(rows,edges,moments,hulls,J4.SizeGradeConfig(**pp['grade']),output_policy=policy)
  return objects,mapping,rows,{'seams':seams,'proposals':proposed,**meta}
 def export(inp,a,folder,objects,mapping,localrows,threshold_mode='b15_pixel'):
+ # 图像在提交后不再修改。等待所有写入结束，编码失败必须让检测失败。
+ from concurrent.futures import ThreadPoolExecutor
+ with ThreadPoolExecutor(max_workers=3) as pool:
+  writes=[]
+  def save_png(image,path):
+   writes.append(pool.submit(image.save,path))
+  rows=_export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png)
+  for task in writes:
+   task.result()
+  return rows
+
+def _export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png):
  # 所有映射与精确Mask均来自本次实际原J4/J5内存结果。
  import cv2
  from PIL import Image,ImageDraw,ImageFont
+ from functools import lru_cache
+ tile_data=lru_cache(maxsize=16)(store.all_data)
+ members_by_id=defaultdict(list)
+ for uid,gid in mapping.items():
+  members_by_id[gid].append(uid)
  rows=[];maskdir=folder/'MEDIUM_LARGE_FINAL_EXACT_MASKS';maskdir.mkdir(parents=True,exist_ok=True);ids=STATE.ids
  frozen={int(b['band_id']):(float(b['low_dn']),float(b['high_dn'])) for b in inp['specs'][a]}
  for o in objects:
   assert o['grade']!='SMALL';gid=o['global_defect_id'];x=int(o['display_bbox_x_global']);y=int(o['display_bbox_y_global']);xx=x+int(o['display_bbox_width_px']);yy=y+int(o['display_bbox_height_px']);mask=np.zeros((yy-y,xx-x),bool);bridge=mask.copy();members=[]
-  for uid in sorted(k for k,v in mapping.items() if v==gid):
-   loc=localrows[uid];tile=loc['tile_id'];index=int(loc['local_object_index']);data=store.all_data(tile);tx,ty,te,tb=map(int,data['core_xyxy']);m=data['grouped_source_only_i32']==index;br=data['inferred_bridge_i32']==index;ix,iy,ie,ib=max(x,tx),max(y,ty),min(xx,te),min(yy,tb)
+  for uid in sorted(members_by_id[gid]):
+   loc=localrows[uid];tile=loc['tile_id'];index=int(loc['local_object_index']);data=tile_data(tile);tx,ty,te,tb=map(int,data['core_xyxy']);m=data['grouped_source_only_i32']==index;br=data['inferred_bridge_i32']==index;ix,iy,ie,ib=max(x,tx),max(y,ty),min(xx,te),min(yy,tb)
    mask[iy-y:ib-y,ix-x:ie-x]|=m[iy-ty:ib-ty,ix-tx:ie-tx];bridge[iy-y:ib-y,ix-x:ie-x]|=br[iy-ty:ib-ty,ix-tx:ie-tx]
    members.append({'tile_id':tile,'source_sha256':hashlib.sha256(m.tobytes()).hexdigest(),'source_area':int(m.sum()),'region_members_count':int(loc['member_count'])})
   bridge&=~mask;assert int(mask.sum())==o['source_area_px2'];valid=ids[y:yy,x:xx]>0;em=mask&valid;bid=ids[y:yy,x:xx][mask];v=bid[bid>0];band=int(np.bincount(v).argmax()) if len(v) else 0
@@ -83,23 +100,23 @@ def export(inp,a,folder,objects,mapping,localrows,threshold_mode='b15_pixel'):
  for o in primary_rows:
   x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);color=(255,75,30) if o['grade']=='LARGE' else (255,200,20);d.rectangle((x//4,y//4,(xx-1)//4,(yy-1)//4),outline=color)
   d.text((min(x//4,im.width-180),max(0,y//4-12)),o['new_id']+' A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px']),fill=color)
- page=Image.new('RGB',(im.width,im.height+64),'white');page.paste(im,(0,64));draw=ImageDraw.Draw(page);draw.text((15,6),inp['sample_id']+' '+a+' MEDIUM_LARGE_FAST | AUTO_CANDIDATE',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',24));draw.text((15,36),f'full baseline source dimensions; EVAL-only metrics separately; no SMALL final output | oversized hidden from this view: {oversized} (see SIZE_REVIEW.png / SIZE_ALL_CANDIDATES.csv)',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',18));page.save(folder/'MEDIUM_LARGE_RAW_BOXES_AUTO_CANDIDATE.png')
+ page=Image.new('RGB',(im.width,im.height+64),'white');page.paste(im,(0,64));draw=ImageDraw.Draw(page);draw.text((15,6),inp['sample_id']+' '+a+' MEDIUM_LARGE_FAST | AUTO_CANDIDATE',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',24));draw.text((15,36),f'full baseline source dimensions; EVAL-only metrics separately; no SMALL final output | oversized hidden from this view: {oversized} (see SIZE_REVIEW.png / SIZE_ALL_CANDIDATES.csv)',fill='black',font=ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf',18));save_png(page,folder/'MEDIUM_LARGE_RAW_BOXES_AUTO_CANDIDATE.png')
  # 仅中大对象contact sheet，不画Mask，不创建小对象图；特大候选不画。
  cellw,cellh=240,210;sheet=Image.new('RGB',(cellw*6,cellh*max(1,math.ceil(len(primary_rows)/6))),'white');dd=ImageDraw.Draw(sheet)
  for k,o in enumerate(primary_rows):
   x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);rx,ry,re,rb=max(0,x-16),max(0,y-16),min(11276,xx+16),min(9200,yy+16);ar=np.asarray(raw[ry:rb,rx:re],np.float32);g=np.uint8(np.clip((ar-lo)/max(hi-lo,1)*255,0,255));thumb=Image.fromarray(g).convert('RGB');z=ImageDraw.Draw(thumb);z.rectangle((x-rx,y-ry,xx-1-rx,yy-1-ry),outline='red',width=1);thumb.thumbnail((230,170));px=(k%6)*cellw;py=(k//6)*cellh;sheet.paste(thumb,(px,py+35));dd.text((px+4,py+2),o['new_id']+' '+o['grade'],fill='black');dd.text((px+4,py+16),'A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px'])+'px',fill='black')
- sheet.save(folder/'MEDIUM_LARGE_CONTACT_SHEET_AUTO_CANDIDATE.png')
+ save_png(sheet,folder/'MEDIUM_LARGE_CONTACT_SHEET_AUTO_CANDIDATE.png')
  # 后处理仅分流展示，原总表、Mask、计量与检测调用保持不变。
  from src.visualization.band_dn_preview import band_dn_preview
  work_ids=np.load(inp['ids'],mmap_mode='r')
  band_gray,dn_windows=band_dn_preview(raw,work_ids)
  (folder/'BAND_DN_WINDOWS.json').write_text(json.dumps(dn_windows,indent=2),encoding='utf-8')
- receipt=write_reports(folder,rows,bands,settings,band_gray,enabled=cfg.H3_SIZE_REVIEW_ENABLED)
+ receipt=write_reports(folder,rows,bands,settings,band_gray,enabled=cfg.H3_SIZE_REVIEW_ENABLED,save_png=save_png)
  logging.info('Size review: total=%d normal=%d review=%d primary_boxes=%d oversized_hidden=%d classify=%.6fs',receipt['total'],receipt['normal'],receipt['review'],len(primary_rows),oversized,receipt['classification_seconds'])
  if cfg.H3_SIZE_REVIEW_ENABLED and cfg.H3_EDGE_SPOTS_ENABLED:
   from src.detection.edge_attached_spots import EdgeSpotSettings
   from src.visualization.edge_spot_report import write_edge_spots
-  edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS))
+  edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS),save_png=save_png)
   logging.info('Edge spots: children=%d total=%.3fs',edge_receipt['children'],edge_receipt['total_seconds'])
  return rows
 def _feret(m):
@@ -108,16 +125,23 @@ def _feret(m):
  if not len(x):return 0.
  if len(x)==1:return 1.
  pts=cv2.convexHull(np.c_[x,y].astype(np.float32).reshape(-1,1,2)).reshape(-1,2).astype(float);return max(1.,max(float(((pts[i:i+128,None]-pts[None])**2).sum(2).max()) for i in range(0,len(pts),128)))**.5
-def one(inp,a,mode,plan,qa=False,threshold_mode='b15_pixel'):
+def one(inp,a,mode,plan,qa=False,threshold_mode='b15_pixel',pool=None):
  pp,policies,grade,j1,j2=init(inp,mode);s=inp['sample_id'];folder=OUT/(f'qa_full_reference/RULE_V3/{s}/{a}/{mode}' if qa else f'runs/FAST_V3/{s}/{a}');folder.mkdir(parents=True,exist_ok=False);store.reset('QA' if qa else 'FAST',folder);timings.clear();J4.clear_band_map_cache()
  raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=(9200,11276));response=np.load(inp['response'],mmap_mode='r');spec={'bands':inp['specs'][a],'fallback':[65536.,65536.],'pixel_band_ids':inp['ids']};residual_layers=(np.load(inp['residual_gaussian22'],mmap_mode='r'),np.load(inp['residual_closing61'],mmap_mode='r'),np.load(inp['dog'],mmap_mode='r')) if 'residual_gaussian22' in inp else None;statuses=[];allstart=time.perf_counter()
  # 仪表开销在无包裹状态下实测，随后按实测次数折算本次运行成本。
  overhead_seconds_per_call=timings.measure_overhead()
  with timings.instrument():
   tic=time.perf_counter()
-  for k,tile in enumerate(plan):
-   status=J4.run_tile(tile,raw,response,policies,grade,j1,j2,64,folder,image_enabled=False,frame_label=s,threshold_mode=threshold_mode,perband_spec=spec,residual_layers=residual_layers);statuses.append(status)
-   if k%100==0:logging.info('%s %s %s J4 %d/%d',s,a,mode,k,len(plan))
+  from config import user_config as cfg
+  import parallel_tiles
+  workers=parallel_tiles.worker_count(cfg.H3_J4_WORKERS,len(plan),qa) if pool is not None else 1
+  worker_peaks=[]
+  if workers>1:
+   statuses,worker_peaks=parallel_tiles.run(inp,a,mode,plan,folder,threshold_mode,workers,pool)
+  else:
+   for k,tile in enumerate(plan):
+    status=J4.run_tile(tile,raw,response,policies,grade,j1,j2,64,folder,image_enabled=False,frame_label=s,threshold_mode=threshold_mode,perband_spec=spec,residual_layers=residual_layers);statuses.append(status)
+    if k%100==0:logging.info('%s %s %s J4 %d/%d',s,a,mode,k,len(plan))
   t4=time.perf_counter()-tic;tic=time.perf_counter();objects,mapping,loc,meta=j5(plan,raw,pp,'LEGACY_FULL' if qa else 'MEDIUM_LARGE_ONLY');t5=time.perf_counter()-tic
  # QA可存完整中间结果；正式FAST只输出中大与必要血缘。
  if qa:
@@ -126,7 +150,11 @@ def one(inp,a,mode,plan,qa=False,threshold_mode='b15_pixel'):
   te=time.perf_counter();export(inp,a,folder,objects,mapping,loc,threshold_mode=threshold_mode);exporttime=time.perf_counter()-te
  total=time.perf_counter()-allstart
  counters=dict(STATE.counts);counters.update(final_MEDIUM=sum(o['grade']=='MEDIUM' for o in objects),final_LARGE=sum(o['grade']=='LARGE' for o in objects),SMALL_final_rows=0 if not qa else sum(o['grade']=='SMALL' for o in objects),J5_SMALL_final_gate_rejected=meta['small_final_gate_rejected'],J4_initial_H_components=sum(st['candidate_pre_gate_H_in_work_area'] for st in statuses),J4_nonempty_tiles=sum(not st['early_exit_empty_H'] for st in statuses))
- stats={'sample_id':s,'strategy':a,'mode':mode,'J4_total':t4,'J5_total':t5,'J4_J5_total':t4+t5,'export_seconds':'NOT_APPLICABLE' if qa else exporttime,'total_runtime':total,'tiles':len(plan),'peak_memory_scope':'process lifetime, not stage-specific peak','memory':memory(),'disk_hardware_IO':'NOT_VERIFIABLE','cache':'shared frozen memmaps; G0 hash read warms input cache; no parallel experiment workers','function_timers_scope':'per-function inclusive/exclusive wrapper timers; inclusive nests, so never sum inclusive rows to get a stage total','instrumentation':dict(timings.stats(),wrapper_overhead_seconds_per_call_measured=overhead_seconds_per_call,estimated_wrapper_overhead_seconds=overhead_seconds_per_call*timings.stats()['total_wrapped_calls'],empty_table_means='no matching src/scripts_v3 function was executed under instrument()'),'source_sha256':{name:sha(Path(__file__).resolve().parent/name) for name in ['stage_j4.py','stage_process.py','stage_refine.py','early_rules.py','memory_store.py','stage_j5.py','timings.py','detector.py']},'legacy_baseline_timing_caveat':'B15 has a different full audit/sys-profile/I-O burden; whole-run speedup is observed pipeline change, not pure P1 effect'}
+ stats={'sample_id':s,'strategy':a,'mode':mode,'J4_total':t4,'J5_total':t5,'J4_J5_total':t4+t5,'export_seconds':'NOT_APPLICABLE' if qa else exporttime,'total_runtime':total,'tiles':len(plan),'peak_memory_scope':'process lifetime, not stage-specific peak','memory':memory(),'disk_hardware_IO':'NOT_VERIFIABLE','cache':'shared frozen memmaps; G0 hash read warms input cache; no parallel experiment workers','function_timers_scope':'per-function inclusive/exclusive wrapper timers; inclusive nests, so never sum inclusive rows to get a stage total','instrumentation':dict(timings.stats(),wrapper_overhead_seconds_per_call_measured=overhead_seconds_per_call,estimated_wrapper_overhead_seconds=overhead_seconds_per_call*timings.stats()['total_wrapped_calls'],empty_table_means='no matching src/scripts_v3 function was executed under instrument()'),'source_sha256':{name:sha(Path(__file__).resolve().parent/name) for name in ['stage_j4.py','stage_process.py','stage_refine.py','early_rules.py','memory_store.py','stage_j5.py','timings.py','detector.py','parallel_tiles.py']},'legacy_baseline_timing_caveat':'B15 has a different full audit/sys-profile/I-O burden; whole-run speedup is observed pipeline change, not pure P1 effect'}
+ stats.update(j4_workers=workers,worker_peak_rss_bytes=worker_peaks,
+              peak_memory_scope='parent lifetime peak; workers separately reported, shared mappings overlap',
+              cache='read-only input memmaps shared across J4 workers',
+              function_timers_scope='summed across workers; inclusive nests; stage totals are wall time')
  dump(str((folder/'execution_times.json').relative_to(OUT)),stats);dump(str((folder/'candidate_stats.json').relative_to(OUT)),counters);dump(str((folder/'frozen_run_config.json').relative_to(OUT)),{'postprocess':pp,'threshold_mode':threshold_mode,'threshold_spec':spec,'input_response_sha256':inp['response_sha256'],'early_exit':STATE.early,'early_exit_proof_parameters':dict(STATE.params),'output_policy':'LEGACY_FULL_QA' if qa else 'MEDIUM_LARGE_ONLY','halo':64,'external_filter_context':93})
  costs=timings.rows(s,a,mode);csvout(str((folder/'function_times.csv').relative_to(OUT)),costs)
  if qa:csvout(str((folder/'tile_counters.csv').relative_to(OUT)),statuses)
