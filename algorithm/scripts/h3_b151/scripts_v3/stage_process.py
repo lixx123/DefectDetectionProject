@@ -98,7 +98,7 @@ def process_one(raw:np.ndarray,response:np.ndarray,
     if low.shape!=response.shape or high.shape!=response.shape:
         raise ValueError('threshold maps must cover the whole work window')
     H,S,original_seeds=hysteresis_window(response,low,high)
-    n,labels,stats,_=cv2.connectedComponentsWithStats(H.astype(np.uint8),8)
+    n,labels,stats,centroids=cv2.connectedComponentsWithStats(H.astype(np.uint8),connectivity=8,ltype=cv2.CV_32S)
     if n-1>seed.max_output_regions_per_window:
         raise RuntimeError("candidate overflow; do not truncate")
     from fast_state import STATE
@@ -134,7 +134,8 @@ def process_one(raw:np.ndarray,response:np.ndarray,
     external=None if context_provider is None else context_provider()
     kw={"cfg":refine,"policy":seed,"skip_ids":skip_ids}
     if external is not None:kw["residuals"]=external["residuals"]
-    kw.update(h_low_threshold_map=low,h_high_threshold_map=high)
+    kw.update(h_low_threshold_map=low,h_high_threshold_map=high,
+              components=(n,labels,stats,centroids))
     detected=detect_window_H_seeded(raw,H,S,response,**kw)
     objects=detected["objects"]
     if len(objects)!=n-1:
@@ -171,7 +172,8 @@ def process_one(raw:np.ndarray,response:np.ndarray,
         old_status.append(status);features.append(fm)
     sources=[tuple(o.sources) if o is not None else (H_SOURCE,) for o in objects]
     gstatus,greasons=decide_gate(labels,stats,old_status,sources,g)
-    afloat=raw.astype(np.float32)
+    if external is None:
+        afloat=raw.astype(np.float32)
     dog=(cv2.GaussianBlur(afloat,(0,0),h.dog_large_sigma_px)-
          cv2.GaussianBlur(afloat,(0,0),h.dog_small_sigma_px)) if external is None else external["dog"]
     if dog.shape!=raw.shape or dog.dtype!=np.float32 or not np.isfinite(dog).all():

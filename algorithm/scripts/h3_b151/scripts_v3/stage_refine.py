@@ -53,10 +53,12 @@ class HSeedConfig:
     bounded_fallback_max_area_ratio:float=3.0
 
 
-def _H_component_catalog(H:np.ndarray,S:np.ndarray,fused:np.ndarray):
-    count,labels,stats,centroids=cv2.connectedComponentsWithStats(
-        np.uint8(H),connectivity=8,ltype=cv2.CV_32S
-    )
+def _H_component_catalog(H:np.ndarray,S:np.ndarray,fused:np.ndarray,components=None):
+    if components is None:
+        components=cv2.connectedComponentsWithStats(
+            np.uint8(H),connectivity=8,ltype=cv2.CV_32S
+        )
+    count,labels,stats,centroids=components
     Hh,Hw=H.shape
     audit=[]
     for label in range(1,count):
@@ -83,17 +85,18 @@ def _refinement_by_H_seed(
     source:str,response:np.ndarray,
     local_labels:np.ndarray,local_stats:np.ndarray,
     low:float,high:float,
-    cfg:FusionConfig,policy:HSeedConfig
+    cfg:FusionConfig,policy:HSeedConfig,seedindex=None
 )->tuple[np.ndarray|None,dict]:
     """Retrieve an already-computed LOCAL method component from an H anchor."""
     info={"source":source,"H_local_label":Hlabel,
           "threshold_low_DN":float(low),"threshold_high_DN":float(high),
           "status":"not_refined"}
-    area=int(hmask.sum())
+    area=int(hmask.sum()) if seedindex is None else len(seedindex)
     if area<policy.min_h_pixels_for_refinement:
         info["status"]="H_too_small_to_refine_but_retained"
         return None,info
-    seedindex=np.flatnonzero(hmask)
+    if seedindex is None:
+        seedindex=np.flatnonzero(hmask)
     if not len(seedindex):raise AssertionError("missing H label pixels")
     peak_response=float(response.flat[seedindex].max())
     info["H_anchor_local_peak_dn"]=peak_response
@@ -182,6 +185,7 @@ def detect_window_H_seeded(
     skip_ids:frozenset=frozenset(),
     h_low_threshold_map:np.ndarray,
     h_high_threshold_map:np.ndarray,
+    components=None,
 )->dict:
     """Detect ALL H components, refine each independently where safely possible.
 
@@ -201,7 +205,7 @@ def detect_window_H_seeded(
         raise ValueError("H support below local low threshold surface")
     if np.any(S&(fused<h_high_threshold_map)):
         raise ValueError("H seeds below local high threshold surface")
-    labels,Hstats,centroids,Haudit=_H_component_catalog(H,S,fused)
+    labels,Hstats,centroids,Haudit=_H_component_catalog(H,S,fused,components)
     count=len(Haudit)
     if count>policy.max_output_regions_per_window:
         raise RuntimeError(f"H seed overflow {count}: refusing silent truncation")
@@ -271,6 +275,9 @@ def detect_window_H_seeded(
             excluded_from_safe_fusion=False,uid=Huid
         )
         hprops.append(hprop)
+        # 两种残差共用同一组 H 像素，保留行优先的峰值并列顺序。
+        sy,sx=np.nonzero(hmask_local)
+        seedindex=(sy+y)*W_img+(sx+x)
         candidates=[Hmask]
         accepted={}
         rejected=[]
@@ -280,7 +287,7 @@ def detect_window_H_seeded(
             mask,log=_refinement_by_H_seed(
                 raw,H,labels,j,Hmask,source,method["response"],
                 method["CClabels"],method["CCstats"],method["low"],
-                method["high"],cfg,policy)
+                method["high"],cfg,policy,seedindex)
             if (policy.enable_bounded_extension_fallback and mask is None
                 and area>=3 and log["status"] in {
                     "rejected_source_component_touches_window_edge",
@@ -405,32 +412,33 @@ def detect_window_H_seeded(
     # original H connected component. Among overlapping extensions allocate
     # each pixel once, deterministic by H pixel area then local CC ID.
     owner=np.zeros_like(labels,dtype=np.int32)
+    extras=np.zeros_like(H,dtype=np.uint16)
+    # 每个扩展都受最大半径约束，只扫描包围框加半径；保留原标签顺序。
+    regions=[]
     for j,obj in enumerate(output,1):
         if obj is None:continue
         a=Haudit[j-1]
         x,y,w,h=(int(a[k]) for k in ("bbox_x","bbox_y","bbox_w","bbox_h"))
         rb=(max(0,x-r),max(0,y-r),min(W_img,x+w+r),min(H_img,y+h+r))
-        own_h=(labels==j)
-        if not np.all(obj.mask[own_h]):
+        sl=np.s_[rb[1]:rb[3],rb[0]:rb[2]]
+        local=obj.mask[sl]
+        if np.count_nonzero(local)!=np.count_nonzero(obj.mask):
+            raise AssertionError("extension outside refinement bounds")
+        own=labels[sl]==j
+        if not np.all(local[own]):
             raise AssertionError("own H pixels disappeared")
-        obj.mask[labels>0]=own_h[labels>0]
-    # Mark disputed candidate extensions explicitly. Only additions may
-    # collide, original H masks are disjoint by connected-component geometry.
-    extras=sum((np.uint16(o.mask & ~H) for o in output if o is not None),
-               start=np.zeros_like(H,dtype=np.uint16))
-    for j,obj in enumerate(output,1):
-        if obj is None:continue
-        a=Haudit[j-1]
-        x,y,w,h=(int(a[k]) for k in ("bbox_x","bbox_y","bbox_w","bbox_h"))
-        rb=(max(0,x-r),max(0,y-r),min(W_img,x+w+r),min(H_img,y+h+r))
-        if np.any(extras[obj.mask & ~H]>1):
+        local[H[sl]]=own[H[sl]]
+        extras[sl]+=local & ~H[sl]
+        regions.append((j,obj,rb,sl))
+    for j,obj,rb,sl in regions:
+        local=obj.mask[sl]
+        if np.any(extras[sl][local & ~H[sl]]>1):
             obj.flags.append("overlapping_refined_extensions")
             obj.status="needs_review_overlap"
-        obj.mask=(obj.mask & ((owner==0) | (owner==j))) # no earlier assignment reused
-        owner[obj.mask]=j
-        # Do not remove H pixels by the overlay order.
-        assert np.all(obj.mask[labels==j])
-        if not obj.mask.any():
+        local &= owner[sl]==0
+        owner[sl][local]=j
+        assert np.all(local[labels[sl]==j])
+        if not local.any():
             raise AssertionError("each H seed must preserve nonempty output")
         box,cx,cy,area,_=stats_mask(obj.mask,rb)
         obj.bbox=box;obj.center_x=cx;obj.center_y=cy;obj.area_px=area

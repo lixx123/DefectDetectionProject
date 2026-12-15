@@ -17,8 +17,30 @@ from src.detection.two_level_roi import compute_fused
 RESIDUAL_HALO_PX=96
 
 
-def compute_residual_layers(raw, g22_path, c61_path, dog_path, step=2048):
-    """Precompute Gaussian22/Closing61 residuals and DoG for the full frame.
+def residual_ranges(plan, height, step, halo):
+    """Union of complete J4 read windows; keep the original strip boundaries."""
+    if step <= 0 or halo < 0:
+        raise ValueError("Invalid strip geometry")
+    if plan is None:
+        spans = [(0, height)]
+    else:
+        spans = sorted((max(0, y-halo), min(height, b+halo))
+                       for _, y, _, b in (tile['core_xyxy'] for tile in plan))
+    merged = []
+    for top, bottom in spans:
+        if merged and top <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(bottom, merged[-1][1]))
+        else:
+            merged.append((top, bottom))
+    for top, bottom in merged:
+        while top < bottom:
+            end = min(bottom, (top//step+1)*step)
+            yield top, end
+            top = end
+
+
+def compute_residual_layers(raw, g22_path, c61_path, dog_path, step=2048, *, plan=None):
+    """Compute full-width residuals for every scheduled core + halo row.
 
     Computed in horizontal strips with a halo so core pixels equal the guarded
     per-window ``filter_context`` results (Gaussian22 support ~66px; 96px halo
@@ -32,8 +54,9 @@ def compute_residual_layers(raw, g22_path, c61_path, dog_path, step=2048):
     c61=np.lib.format.open_memmap(c61_path,mode='w+',dtype=np.float32,shape=(H,W))
     dog=np.lib.format.open_memmap(dog_path,mode='w+',dtype=np.float32,shape=(H,W))
     t0=time.perf_counter()
-    for y in range(0,H,step):
-        y1=min(H,y+step)
+    # 仅跳过没有任何 J4 读取的行。保留整行宽度、真实边界和 96 px 滤波邻域。
+    ranges = list(residual_ranges(plan, H, step, 64))
+    for y, y1 in ranges:
         a=max(0,y-RESIDUAL_HALO_PX);b=min(H,y1+RESIDUAL_HALO_PX)
         tile=np.asarray(raw[a:b,:],dtype=np.uint16)
         rg=compute_local_residual(tile,'gaussian22')
@@ -44,7 +67,7 @@ def compute_residual_layers(raw, g22_path, c61_path, dog_path, step=2048):
         g22[y:y1,:]=rg[sl,:];c61[y:y1,:]=rc[sl,:];dog[y:y1,:]=d[sl,:]
     g22.flush();c61.flush();dog.flush()
     return {'seconds':time.perf_counter()-t0,'halo_px':RESIDUAL_HALO_PX,
-            'strip_step_px':step,'gaussian22_bytes':g22_path.stat().st_size,
+            'strip_step_px':step,'computed_row_intervals':ranges,'gaussian22_bytes':g22_path.stat().st_size,
             'closing61_bytes':c61_path.stat().st_size,'dog_bytes':dog_path.stat().st_size}
 
 def _env_flag(name):
@@ -100,16 +123,14 @@ def prepare(path, out, *, high_quantile=.999):
     detect=np.where((region==2)&(ids==stats),ids,0)
     out.mkdir(parents=True,exist_ok=False)
     bh,timing=compute_fused(raw,out/'fused.npy')
-    res_timing=compute_residual_layers(raw,out/'residual_gaussian22.npy',
-                                       out/'residual_closing61.npy',out/'dog.npy')
-    timing={**timing,'residual_layers':res_timing}
     specs={'A1':[]};rects=[];counts=[]
     for b in geometry['bands']:
         bid=b['band_id'];q=stats==bid;d=detect==bid
         low,high=np.quantile(bh[q],[.95,high_quantile],method='linear')
         if not 0<=low<high<65535:raise ValueError(f'Invalid H3 thresholds in band {bid}')
         specs['A1'].append(dict(band_id=bid,low_dn=float(low),high_dn=float(high)))
-        y,x=np.where(d)
+        y=np.flatnonzero(d.any(axis=1))
+        x=np.flatnonzero(d.any(axis=0))
         if not x.size:raise ValueError(f'Empty EVAL band {bid}')
         rects.append([max(0,int(x.min())-105),max(0,int(y.min())-105),min(shape[1],int(x.max())+106),min(shape[0],int(y.max())+106)])
         counts.append(dict(band=bid,stats_pixels=int(q.sum()),detect_pixels=int(d.sum())))
@@ -119,6 +140,9 @@ def prepare(path, out, *, high_quantile=.999):
             r=min(shape[1],x+256);b=min(shape[0],y+256)
             if any(x<q[2] and q[0]<r and y<q[3] and q[1]<b for q in rects):
                 plan.append(dict(tile_id=f'T{iy:03d}_{ix:03d}',ix=ix,iy=iy,core_xyxy=[x,y,r,b]))
+    res_timing=compute_residual_layers(raw,out/'residual_gaussian22.npy',
+                                       out/'residual_closing61.npy',out/'dog.npy',plan=plan)
+    timing={**timing,'residual_layers':res_timing}
     np.save(out/'detect.npy',detect)
     np.save(out/'stats.npy',stats)
     def sha(p):
