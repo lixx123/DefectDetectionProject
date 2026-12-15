@@ -116,7 +116,9 @@ def _export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png):
  if cfg.H3_SIZE_REVIEW_ENABLED and cfg.H3_EDGE_SPOTS_ENABLED:
   from src.detection.edge_attached_spots import EdgeSpotSettings
   from src.visualization.edge_spot_report import write_edge_spots
-  edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS),save_png=save_png)
+  edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS),save_png=save_png,
+      fragment_response=np.load(inp['response'],mmap_mode='r') if getattr(cfg,'H3_ASSOCIATE_FRAGMENTS',False) else None,
+      fragment_grade=J4.SizeGradeConfig(**read(ROOT/'config/postprocess.json')['grade']) if getattr(cfg,'H3_ASSOCIATE_FRAGMENTS',False) else None)
   logging.info('Edge spots: children=%d total=%.3fs',edge_receipt['children'],edge_receipt['total_seconds'])
  return rows
 def _feret(m):

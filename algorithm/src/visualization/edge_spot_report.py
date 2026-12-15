@@ -12,7 +12,7 @@ from src.detection.case03i_size_grade import max_feret_centers_px
 from src.visualization.candidate_overlay import draw_candidates
 
 
-def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *, save_png=None):
+def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *, save_png=None, fragment_grade=None, fragment_response=None):
     start=time.perf_counter();folder=Path(folder)
     tags=classify(rows,bands,size_settings)
     parents=[r for r,t in zip(rows,tags) if t['review_status']=='SIZE_REVIEW']
@@ -20,7 +20,7 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *,
                  original_policy='UNCHANGED',partition_policy='CHILDREN_PLUS_REMAINDER_EQUALS_PARENT',
                  measurement_scope='SOURCE_SUBSET_NOT_PHYSICAL_OUTER_BOUNDARY')
     # No new RAW processing or duplicate reports when nothing needs splitting.
-    if not parents:
+    if not parents and fragment_grade is None:
         receipt.update(primary_count=len(rows),review_count=0,total_seconds=time.perf_counter()-start,skipped=True)
         (folder/'edge_spot_receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
         return receipt
@@ -56,6 +56,10 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *,
         assert child_area+int(remaining.sum())==int(source.sum())
         partitions.append(dict(parent_id=oid,parent_area=int(source.sum()),child_area=child_area,
                                remaining_area=int(remaining.sum()),audit=audit))
+    if fragment_grade is not None:
+        from src.detection.core_arc import associate
+        receipt['before_association'] = len(primary)
+        primary = associate(folder, primary, bands, size_settings, fragment_grade, fragment_response)
     receipt.update(children=len(details),primary_count=len(primary),review_count=len(remainders))
     for name,data in [('EDGE_PRIMARY_CANDIDATES.csv',primary),('EDGE_REVIEW_REMAINDERS.csv',remainders)]:
         fields=list(dict.fromkeys(k for row in data for k in row)) or ['id']
@@ -74,7 +78,8 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *,
         for row in primary
     ))
     page=Image.new('RGB',(im.width,im.height+80),'white');page.paste(im,(0,80));d=ImageDraw.Draw(page)
-    d.text((8,8),f'主候选 {len(primary)}：原正常 {len(primary)-len(details)}，边缘暗斑子对象 {len(details)}；待复核残余 {len(remainders)}',font=font,fill='black')
+    label = '常规对象' if fragment_grade else '原正常'
+    d.text((8,8),f'主候选 {len(primary)}：{label}' + f' {len(primary)-len(details)}，边缘暗斑子对象 {len(details)}；待复核残余 {len(remainders)}',font=font,fill='black')
     d.text((8,42),'尺寸等级：蓝色 小；黄色 中；粉红色 大；灰白色 未分级。',font=font,fill='black');save_png(page,folder/'EDGE_PRIMARY.png')
     # Compact before/after sheet; per-crop stretch is identical across columns.
     sheet=Image.new('RGB',(768,max(1,len(details))*300),'white');d=ImageDraw.Draw(sheet)

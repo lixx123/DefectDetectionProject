@@ -17,7 +17,11 @@ def main():
                    help='Per-band H3 high quantile (default: 0.999)')
     p.add_argument('--threshold-mode', choices=('global','local'), default='local',
                    help='Threshold surface: local median+MAD adaptive (default) or global per-band percentile')
+    p.add_argument('--associate-fragments', action=argparse.BooleanOptionalAction, default=True, help='Group concentric and aligned fragments in primary results')
     a=p.parse_args()
+    if a.associate_fragments:
+        from config import user_config
+        user_config.H3_ASSOCIATE_FRAGMENTS = True
     tm='b15_pixel' if a.threshold_mode=='global' else 'local'
     if a.edge_spots is not None:
         from config import user_config

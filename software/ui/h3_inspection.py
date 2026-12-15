@@ -84,7 +84,7 @@ def start_h3(window, path, *, on_busy, on_result):
     log = run.with_suffix('.log')
     process = QProcess(window)
     process.setProgram(str(executable))
-    process.setArguments(['--input', str(path), '--run-output', str(run)])
+    process.setArguments(['--input', str(path), '--run-output', str(run), '--threshold-mode', 'local', '--associate-fragments'])
     process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
     process.setStandardOutputFile(str(log))
 

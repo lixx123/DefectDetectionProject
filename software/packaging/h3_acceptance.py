@@ -41,7 +41,7 @@ def run(raw_path, output):
                 (out / 'failure.txt').write_text(traceback.format_exc(), encoding='utf8')
                 app.exit(1)
             return
-        assert len(window.viewer.overlays) == window.proxy.rowCount() == 92
+        assert len(window.viewer.overlays) == window.proxy.rowCount() == 75
         assert set(controls.controls) == {1, 2, 3, 4}
         before = pixels(window)
         minimum, maximum = controls.controls[2]
@@ -67,7 +67,7 @@ def run(raw_path, output):
         assert not controls._pick_buttons[2].isChecked()
         selected = before != pixels(window)
         assert selected.any() and np.all(controls.band_ids[selected] == 2)
-        assert len(window.viewer.overlays) == 92
+        assert len(window.viewer.overlays) == 75
         controls.reset_window(minimum, maximum, lo, hi)
         assert np.array_equal(before, pixels(window))
         window._viewer_selected('001')
@@ -75,7 +75,7 @@ def run(raw_path, output):
         window.viewer.fit()
         assert window.grab().save(str(out / 'H3_048_L_GUI.png'))
         (out / 'receipt.json').write_text(json.dumps({
-            'status': 'PASS', 'surface': 'main_detection_page', 'work_bands': 4, 'overlays': 92, 'table_rows': 92,
+            'status': 'PASS', 'surface': 'main_detection_page', 'work_bands': 4, 'overlays': 75, 'table_rows': 75,
             'band_2_changed_pixels': int(changed.sum()), 'region_changed_pixels': int(selected.sum()), 'engine_output': str(result_path),
         }, ensure_ascii=False, indent=2), encoding='utf-8')
         window.close()
@@ -110,8 +110,8 @@ def verify_181(w,r,run,out):
             app.processEvents()
         assert w.grab().save(str(out/(name+'.png')))
     shot('main')
-    assert len(r.defects)==110 and r.review_count==4
-    assert len(w.viewer.mask_items)==110
+    assert len(r.defects)==102 and r.review_count==4
+    assert len(w.viewer.mask_items)==102
     w.mask_action.trigger()
     assert not w.viewer.mask_items
     w.mask_action.trigger()
@@ -120,12 +120,12 @@ def verify_181(w,r,run,out):
     hi=controls.controls[2][1]
     old=hi.value()
     hi.setValue(old-10)
-    assert len(w.viewer.mask_items)==110
+    assert len(w.viewer.mask_items)==102
     hi.setValue(old)
     for mode in ViewMode:
         w.view_selector.setCurrentText(mode)
         shot(mode.name)
-        assert len(w.viewer.mask_items)==(110 if mode==ViewMode.FINAL else 0)
+        assert len(w.viewer.mask_items)==(102 if mode==ViewMode.FINAL else 0)
         if mode in (ViewMode.BAND,ViewMode.ROI):
             image=w.viewer.base_item.pixmap().toImage()
             import numpy as np
@@ -133,7 +133,7 @@ def verify_181(w,r,run,out):
             assert image.pixelColor(int(x),int(y)).name()==('#ffffff' if mode==ViewMode.ROI else '#2377b1')
     w.view_selector.setCurrentText(ViewMode.FINAL)
     w.filter_band.setCurrentIndex(1)
-    assert len(w.viewer.mask_items)==w.proxy.rowCount()<110
+    assert len(w.viewer.mask_items)==w.proxy.rowCount()<102
     w.clear_filters()
     w._viewer_selected('003')
     assert w.tabs.widget(1).items.currentRow()==2
@@ -142,7 +142,7 @@ def verify_181(w,r,run,out):
         shot('page'+str(i))
     from PySide6.QtWidgets import QTableWidget
     stats=w.tabs.widget(2).findChild(QTableWidget)
-    assert stats.item(stats.rowCount()-1,stats.columnCount()-2).text()=='110'
+    assert stats.item(stats.rowCount()-1,stats.columnCount()-2).text()=='102'
     assert 'primary_count' in w.tabs.widget(3).toPlainText()
     page=w.tabs.widget(4)
     assert page.items.count()==4
@@ -155,6 +155,6 @@ def verify_181(w,r,run,out):
     w.focus_action.trigger()
     shot('large')
     assert w.viewer.height()>size
-    (out/'qa.json').write_text(json.dumps(dict(run=str(run),primary=110,review=4,area=sum(d[5] for d in r.defects),height=size,large=w.viewer.height()),ensure_ascii=False),encoding='utf8')
+    (out/'qa.json').write_text(json.dumps(dict(run=str(run),primary=102,review=4,area=sum(d[5] for d in r.defects),height=size,large=w.viewer.height()),ensure_ascii=False),encoding='utf8')
     w.clear_result()
     assert w.tabs.widget(1)==w.detail_page
