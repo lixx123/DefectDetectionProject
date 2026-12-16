@@ -8,6 +8,12 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("滤光片疵病检测软件")
     app.setApplicationVersion("1.0.0")
+    from ui import h3_cache
+    if h3_cache.ROOT.is_dir():
+        try:
+            h3_cache.cleanup(h3_cache.ROOT)
+        except OSError:
+            pass
     window = MainWindow()
     window.show()
     if "--smoke-test" in sys.argv:

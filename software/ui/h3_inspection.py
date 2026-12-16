@@ -7,7 +7,8 @@ import sys
 from uuid import uuid4
 
 import numpy as np
-from PySide6.QtCore import QProcess, QStandardPaths
+from PySide6.QtCore import QProcess
+from ui import h3_cache
 from PySide6.QtWidgets import QMessageBox
 
 from ui.models.result_view_model import Overlay, display_bbox
@@ -78,9 +79,12 @@ def start_h3(window, path, *, on_busy, on_result):
     if not executable.is_file():
         QMessageBox.warning(window, 'H3 局部检测', f'缺少随包 H3 引擎：{executable}')
         return
-    app_data = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
-    run = app_data / 'h3_runs' / uuid4().hex
-    run.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        run = h3_cache.prepare() / uuid4().hex
+        lease = h3_cache.reserve(run)
+    except OSError as exc:
+        QMessageBox.warning(window, 'D 盘缓存不可用', str(exc))
+        return
     log = run.with_suffix('.log')
     process = QProcess(window)
     process.setProgram(str(executable))
@@ -98,6 +102,7 @@ def start_h3(window, path, *, on_busy, on_result):
             result = load_h3_result(path, run)
             window.statusBar().showMessage(f'结果目录：{run}')
             on_result(result, run)
+            window._cache_lease = lease
         except (OSError, ValueError, KeyError) as exc:
             QMessageBox.warning(window, 'H3 结果读取失败', str(exc))
 

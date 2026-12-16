@@ -70,6 +70,7 @@ class MainWindow(QMainWindow):
         self.view_model = None
         self.raw = None
         self.manual = None
+        self._cache_lease = None
         self._h3_running = False
         self._h3_run = None
         self._h3_controls = None
@@ -420,6 +421,7 @@ class MainWindow(QMainWindow):
         self.resource_status.setText('图像区域')
         self._pointer(None, None, None, 1)
         if not keep_raw:
+            self._cache_lease = None
             if self.raw:
                 self.raw.clear()
             self.raw = self.raw_path = None

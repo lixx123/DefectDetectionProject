@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import numpy as np
-from PySide6.QtCore import Qt, QSettings, QStandardPaths
+from PySide6.QtCore import Qt, QSettings
+from ui import h3_cache
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QFont
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
                                QFileDialog, QListWidget, QLabel, QMessageBox)
@@ -223,16 +224,22 @@ def history(w):
         path = paths[items.currentRow()]
     else:
         return
-    root = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))/'h3_runs'
-    w.controller.submit('h3_loaded', lambda: restore(path, root), operation_name='load_history')
+    def open_copy():
+        value = restore(path, h3_cache.prepare())
+        run = value[0]
+        run.with_suffix('.origin').write_text(str(path.parent/'source.raw'), 'utf8')
+        return value
+    w.controller.submit('h3_loaded', open_copy, operation_name='load_history')
 
 
 def install(w, value):
     run, result, meta = value
+    lease = h3_cache.reserve(run)
     provider = RawImageProvider(run/meta['original'])
     w.clear_result()
     w.raw, w.raw_path = provider, provider.path
     w._show_h3_result(result, run)
+    w._cache_lease = lease
     w.archive_info = meta
     w.file_info.setText(f"{meta['filter_id']} · {meta['original']}\n{meta['notes']}")
     controls = w._h3_controls
