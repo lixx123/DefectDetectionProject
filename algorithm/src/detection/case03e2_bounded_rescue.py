@@ -25,6 +25,7 @@ def rescue_bounded_H_extension(
     max_window_fraction:float=.10,
     seed_response_quantile:float=20.,
     seed_quantile_scale:float=.50,
+    component_sizes:np.ndarray|None=None,
 )->tuple[np.ndarray|None,dict]:
     """Return candidate mask containing original H or (None, reason).
 
@@ -64,7 +65,8 @@ def rescue_bounded_H_extension(
     # exclusion moat is triggered only for statistically meaningful
     # connected H components, but every other H pixel is ALWAYS blocked.
     competing=(labels>0)&(labels!=owner_label)
-    cc_sizes=np.bincount(label_map.ravel())
+    # 同一窗口的连通域面积在整个精化阶段保持不变。
+    cc_sizes = np.bincount(label_map.ravel()) if component_sizes is None else component_sizes
     strong_competing=competing & (
         cc_sizes[np.minimum(labels,cc_sizes.size-1)]>=min_competitor_area_px
     )
@@ -114,7 +116,7 @@ def rescue_bounded_H_extension(
         return None,{**info,"status":"reject_bounded_mask_touches_ROI_edge"}
     out=np.zeros_like(Hmask,bool)
     out[roi]=keep
-    if np.any(out&competing_global(label_map,owner_label)):
+    if np.any(keep & competing):
         raise AssertionError("bounded mask touches other H seeds")
     return out,{**info,"status":"bounded_extension_preliminary_review"}
 
