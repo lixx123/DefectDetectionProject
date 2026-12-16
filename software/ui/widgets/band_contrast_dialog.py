@@ -1,6 +1,6 @@
 """Interactive per-band contrast for an aligned RAW thumbnail and band mask."""
 import numpy as np
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Signal
 from math import ceil, floor
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
@@ -12,6 +12,8 @@ from ui.models.result_view_model import DisplayFrame
 
 
 class BandContrastControls(QWidget):
+    selection_started = Signal()
+
     def __init__(self, sample, band_ids, width, height, viewer, parent=None):
         super().__init__(parent)
         if sample.shape != band_ids.shape or sample.ndim != 2:
@@ -84,6 +86,8 @@ class BandContrastControls(QWidget):
         if enabled and self._pick_band is not None and self._pick_band != band:
             self._pick_buttons[self._pick_band].setChecked(False)
         self._pick_band = band if enabled else None
+        if enabled:
+            self.selection_started.emit()
         self.viewer.set_region_selection(enabled)
         self.hint.setVisible(enabled)
         if enabled:

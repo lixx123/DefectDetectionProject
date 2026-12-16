@@ -143,6 +143,42 @@ def verify_181(w,r,run,out):
     from PySide6.QtWidgets import QTableWidget
     stats=w.tabs.widget(2).findChild(QTableWidget)
     assert stats.item(stats.rowCount()-1,stats.columnCount()-2).text()=='102'
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    from PySide6.QtCore import QRectF
+    import csv
+    previous, question = QInputDialog.getItem, QMessageBox.question
+    try:
+        QInputDialog.getItem = lambda *args: ('中', True)
+        QMessageBox.question = lambda *args: QMessageBox.Yes
+        w.manual_action.trigger()
+        w.viewer.region_selected.emit(QRectF(5563, 4069, 171, 192))
+        assert w.proxy.rowCount() == 103 and len(w.viewer.mask_items) == 102
+        assert stats.item(4, 2).text() == '34' and stats.item(4, 7).text() == '103'
+        w._viewer_selected('M001')
+        assert w.tabs.widget(1).items.currentRow() == 102
+        shot('combined_main')
+        w.tabs.setCurrentIndex(1)
+        shot('manual_detail')
+        w.tabs.setCurrentIndex(2)
+        w.manual.list.selectRow(102)
+        w.manual.list.scrollToBottom()
+        shot('combined_stats')
+        data = w.manual.export.read_bytes()
+        (out/'combined.csv').write_bytes(data)
+        assert len(list(csv.reader(data.decode('utf-8-sig').splitlines()))) == 104
+        from ui.h3_archive import archive, restore, snapshot
+        assert w.save_action.isEnabled()
+        entry, meta = archive(out, 'QA181', '补框保存测试', snapshot(w))
+        assert meta['total'] == 103
+        restored, loaded, restored_meta = restore(entry, out/'reload')
+        assert loaded.defects == r.defects and restored_meta['manual'] == 1
+        import cv2
+        image = cv2.imdecode(np.fromfile(entry.parent/'完整标注.png', np.uint8), cv2.IMREAD_COLOR)
+        assert image.shape == (9200, 11276, 3)
+        w.manual.remove.click()
+        assert w.proxy.rowCount() == 102 and stats.item(4, 2).text() == '33'
+    finally:
+        QInputDialog.getItem, QMessageBox.question = previous, question
     assert 'primary_count' in w.tabs.widget(3).toPlainText()
     page=w.tabs.widget(4)
     assert page.items.count()==4

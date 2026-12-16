@@ -160,6 +160,11 @@ class RegionPage(QWidget):
     def select(self, i):
         if i < 0:
             return
+        if i >= len(self.records):
+            if self.isVisible():
+                self.window._viewer_selected(self.items.item(i).text().split()[0])
+            self.render()
+            return
         r = self.records[i]
         if self.review:
             self.choice.setCurrentText(self.decisions.get(r.key, '未复核'))
@@ -180,12 +185,24 @@ class RegionPage(QWidget):
         raw = self.window.raw
         if i < 0 or raw is None:
             return
-        r = self.records[i]
-        x, y, right, bottom = r.box
+        manual = i >= len(self.records)
+        if manual:
+            m = self.window.manual.marks[i-len(self.records)]
+            x, y, right, bottom = m.x, m.y, m.right, m.bottom
+            self.info.setText(f'{m.number}    人工补框    {m.grade}    边界 {(x,y,right,bottom)}（右下不含）')
+        else:
+            r = self.records[i]
+            x, y, right, bottom = r.box
         left, top = max(0, x-32), max(0, y-32)
         image = raw.crop(left, top, min(raw.width, right+32), min(raw.height, bottom+32))
         image = image.convertToFormat(QImage.Format.Format_RGB888)
-        if self.overlay.isChecked():
+        if manual:
+            from PySide6.QtGui import QPainter, QPen, QColor
+            painter = QPainter(image)
+            painter.setPen(QPen(QColor('#ff9138'), 2))
+            painter.drawRect(x-left, y-top, right-x-1, bottom-y-1)
+            painter.end()
+        elif self.overlay.isChecked():
             pixels = np.frombuffer(image.bits(), np.uint8).reshape(image.height(), image.bytesPerLine())
             pixels = pixels[:, :image.width()*3].reshape(image.height(), image.width(), 3)
             pixels[y-top:bottom-top, x-left:right-left][r.mask] = (0, 255, 195)
@@ -193,15 +210,7 @@ class RegionPage(QWidget):
 
 
 def pages(window, result, run):
-    grades = sorted({row[2] for row in result.defects})
     bands = sorted(window._h3_controls.controls)
-    stats = [f'全部主候选  {len(result.defects)}    待复核残余  {result.review_count}（另计）',
-             '', '条带\t' + '\t'.join(grades + ['合计', '面积之和 px²'])]
-    for band in [*bands, '全部']:
-        rows = [r for r in result.defects if band == '全部' or r[9] == str(band)]
-        stats.append('\t'.join(map(str, [band, *(sum(r[2] == g for r in rows) for g in grades),
-                                         len(rows), sum(r[5] for r in rows)])))
-    stats.append('\n未提供物理标定，仅报告像素测量值。')
     audit = [f'输入  {window.raw_path}', f'运行目录  {run}', f'工作条带  {bands}',
              f'已核对表格、回执和逐项掩膜   主候选 {len(result.defects)}   待复核 {result.review_count}']
     for name in ('execution_times.json', 'edge_spot_receipt.json', 'edge_partition_audit.json', 'candidate_stats.json'):
@@ -210,17 +219,17 @@ def pages(window, result, run):
             audit.extend(['', name, json.dumps(json.loads(path.read_text(encoding='utf-8')), ensure_ascii=False, indent=2)])
     summary = QWidget()
     layout = QVBoxLayout(summary)
-    layout.addWidget(QLabel(stats[0]))
-    table = QTableWidget(len(bands)+1, len(grades)+3)
-    table.setHorizontalHeaderLabels(['条带', *grades, '合计', '面积之和 px²'])
+    heading = QLabel()
+    layout.addWidget(heading)
+    table = QTableWidget(0, 9)
+    table.setHorizontalHeaderLabels(['条带', '大', '中', '小', '未分级', '自动', '人工', '合计', '自动面积 px²'])
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     table.verticalHeader().hide()
     table.setAlternatingRowColors(True)
-    for i, line in enumerate(stats[3:-1]):
-        for j, value in enumerate(line.split('\t')):
-            table.setItem(i, j, QTableWidgetItem(value))
-    layout.addWidget(table)
-    layout.addWidget(QLabel(stats[-1]))
+    layout.addWidget(table, 1)
+    layout.addWidget(QLabel('各等级包含自动检测与人工补框。人工框按中心归属条带，不估算面积和 Feret。明细自动保存至疵病汇总.csv。'))
+    from ui.manual_marks import ManualMarks
+    window.manual = ManualMarks(window, result, run, layout, table, heading)
     return [RegionPage(window, result), summary, text_page('\n'.join(audit)),
             RegionPage(window, result, True)]
