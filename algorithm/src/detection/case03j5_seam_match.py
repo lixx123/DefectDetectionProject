@@ -121,16 +121,30 @@ def neighboring_pairs(
     if len(pa)==0 or len(pb)==0:return []
     tree=cKDTree(pa)
     neighbors=tree.query_ball_point(pb,max_gap)
+    # KDTree 返回顺序决定等距离时的取舍。稳定排序保留原遍历首次命中。
     closest={}
-    for ib,js in enumerate(neighbors):
-        for ia in js:
-            aid=int(la[ia]);bid=int(lb[ib])
-            if not (aid>0 and bid>0):continue
-            dist=float(np.linalg.norm(pa[ia]-pb[ib]))
-            key=(aid,bid)
-            prior=closest.get(key)
-            if prior is None or dist<prior[0]:
-                closest[key]=(dist,pa[ia].copy(),pb[ib].copy())
+    lengths = np.fromiter(map(len, neighbors), dtype=np.intp, count=len(pb))
+    if not lengths.any():
+        return []
+    ia = np.fromiter((i for group in neighbors for i in group),
+                     dtype=np.intp, count=int(lengths.sum()))
+    ib = np.repeat(np.arange(len(pb)), lengths)
+    # 分批限制密集接缝的临时坐标和排序数组大小。
+    for start in range(0, len(ia), 65536):
+        aa = ia[start:start+65536]
+        bb = ib[start:start+65536]
+        a_ids, b_ids = la[aa], lb[bb]
+        delta = pa[aa] - pb[bb]
+        distances = np.sqrt(delta[:, 0]**2 + delta[:, 1]**2)
+        order = np.lexsort((distances, b_ids, a_ids))
+        first = np.r_[True, (np.diff(a_ids[order]) != 0) | (np.diff(b_ids[order]) != 0)]
+        for i in order[first]:
+            key = int(a_ids[i]), int(b_ids[i])
+            if min(key) <= 0:
+                continue
+            distance = float(distances[i])
+            if key not in closest or distance < closest[key][0]:
+                closest[key] = distance, pa[aa[i]], pb[bb[i]]
     return [
         {"a_local":a,"b_local":b,"gap_px":float(v[0]),
          "p0":tuple(int(q) for q in v[1]),

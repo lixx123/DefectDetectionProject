@@ -11,6 +11,10 @@ def main():
     if sys.platform == 'win32' and os.environ.get('QT_QPA_PLATFORM', 'windows') == 'windows':
         os.environ['QT_QPA_PLATFORM'] = 'windows:darkmode=0'
     output_root().joinpath('runtime').mkdir(parents=True, exist_ok=True)
+    if '--h3-acceptance' in sys.argv:
+        from h3_acceptance import run
+        index = sys.argv.index('--h3-acceptance')
+        return run(*sys.argv[index + 1:index + 3])
     if '--ledger-acceptance' in sys.argv:
         from ui.ledger_acceptance import run
         return run(sys.argv[sys.argv.index('--ledger-acceptance')+1])

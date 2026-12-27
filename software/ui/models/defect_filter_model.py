@@ -18,10 +18,10 @@ class DefectFilterModel(QSortFilterProxyModel):
         vm = self.sourceModel().view_model
         if vm is None:
             return False
-        d = vm.defects[row]
-        return ((self.grade is None or str(d.classification.size_grade)==self.grade)
-            and (self.band is None or (d.location.band_id or 'UNKNOWN')==self.band)
-            and (self.defect_type is None or (d.classification.defect_type or 'UNKNOWN')==self.defect_type))
+        values = vm.values(row)
+        return ((self.grade is None or str(values[2]) == self.grade)
+                and (self.band is None or (values[9] or 'UNKNOWN') == self.band)
+                and (self.defect_type is None or (values[1] or 'UNKNOWN') == self.defect_type))
 
     def lessThan(self, left, right):
         role = self.sortRole()

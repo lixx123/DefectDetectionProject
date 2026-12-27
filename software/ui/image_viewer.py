@@ -1,7 +1,7 @@
 """Graphics scene in original image pixels; overlays are independent items."""
-from PySide6.QtCore import Qt, Signal, QRectF, QPointF, QTimer
+from PySide6.QtCore import Qt, Signal, QRect, QRectF, QPointF, QTimer
 from PySide6.QtGui import QPen, QColor, QPixmap, QPainter
-from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsRectItem, QGraphicsSimpleTextItem
+from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsRectItem, QGraphicsSimpleTextItem, QRubberBand
 
 
 class DefectItem(QGraphicsRectItem):
@@ -34,6 +34,7 @@ class ImageViewer(QGraphicsView):
     defect_selected = Signal(str)
     pointer_changed = Signal(object, object, object, float)
     zoom_changed = Signal(float)
+    region_selected = Signal(QRectF)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -41,13 +42,16 @@ class ImageViewer(QGraphicsView):
         self.setBackgroundBrush(QColor('#101721'))
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setMouseTracking(True)
+        self._region_mode = False
+        self._region_origin = None
+        self._region_band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
         self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         self.overlays, self.id_labels = {}, {}
         self.band_labels = []
         self.mask_items = []
         self.selected_id = None
-        self.boxes_visible, self.ids_visible = True, False
+        self.boxes_visible, self.ids_visible = True, True
         self.raw_provider = None
         self.task_controller=None
         self._raw_detail_revision=0
@@ -60,12 +64,14 @@ class ImageViewer(QGraphicsView):
         self._detail_timer = QTimer(self)
         self._detail_timer.setSingleShot(True)
         self._detail_timer.timeout.connect(self._refresh_raw_detail)
+        self.zoom_changed.connect(self._layout_labels)
 
     @property
     def zoom(self):
         return self.transform().m11()
 
     def clear(self):
+        self.set_region_selection(False)
         self._raw_detail_revision+=1;self._raw_detail_pending=False;self._pending_pointer=None
         self._detail_timer.stop()
         self.scene().clear()
@@ -128,11 +134,15 @@ class ImageViewer(QGraphicsView):
         self.overlays.clear()
         self.id_labels.clear()
         self.selected_id = None
-        for overlay in overlays:
+        for number, overlay in enumerate(overlays, 1):
             item = DefectItem(overlay, self._clicked)
             self.scene().addItem(item)
             self.overlays[overlay.defect_id] = item
-            label = self.scene().addSimpleText(overlay.defect_id)
+            size = '—' if overlay.length_px is None else f'{overlay.length_px:.1f} px'
+            display_id = overlay.defect_id if overlay.defect_id.isdecimal() else f'{number:03d}'
+            label = self.scene().addSimpleText(f'{display_id}  {size}')
+            label.setPen(QPen(QColor('#161616'), 0.35))
+            item.setToolTip(label.text())
             label.setBrush(QColor(item.color))
             label.setPos(overlay.display_bbox[0], overlay.display_bbox[1])
             label.setFlag(QGraphicsSimpleTextItem.GraphicsItemFlag.ItemIgnoresTransformations)
@@ -152,6 +162,7 @@ class ImageViewer(QGraphicsView):
         self.selected_id = defect_id
         for key, item in self.overlays.items():
             item.highlight(key == defect_id)
+        self._layout_labels()
         if center:
             item = self.overlays[defect_id]
             # At most 1:1 when navigating from fit; preserve an existing closer view.
@@ -170,8 +181,20 @@ class ImageViewer(QGraphicsView):
 
     def show_ids(self, visible):
         self.ids_visible = visible
-        for item in self.id_labels.values():
-            item.setVisible(visible)
+        self._layout_labels()
+
+    def _layout_labels(self, _=None):
+        viewport = QRectF(self.viewport().rect())
+        occupied = []
+        order = sorted(self.id_labels, key=lambda key: key != self.selected_id)
+        for key in order:
+            label = self.id_labels[key]
+            bounds = QRectF(QPointF(self.mapFromScene(label.scenePos())), label.boundingRect().size())
+            visible = (self.ids_visible and viewport.contains(bounds)
+                       and not any(bounds.intersects(other) for other in occupied))
+            label.setVisible(visible)
+            if visible:
+                occupied.append(bounds.adjusted(-2, -1, 2, 1))
 
     def fit(self):
         if not self.image_rect.isEmpty():
@@ -198,6 +221,7 @@ class ImageViewer(QGraphicsView):
         super().scrollContentsBy(dx, dy)
         if hasattr(self, '_detail_timer'):
             self._detail_timer.start(40)
+            self._layout_labels()
 
     def set_task_controller(self,controller):
         if self.task_controller is controller:return
@@ -251,7 +275,43 @@ class ImageViewer(QGraphicsView):
         self.zoom_by(1.25 if event.angleDelta().y() > 0 else 0.8, event.position().toPoint())
         event.accept()
 
+    def set_region_selection(self, enabled):
+        self._region_mode = enabled
+        self._region_origin = None
+        self._region_band.hide()
+        mode = self.DragMode.NoDrag if enabled else self.DragMode.ScrollHandDrag
+        self.setDragMode(mode)
+        if enabled:
+            self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.viewport().unsetCursor()
+
+    def mousePressEvent(self, event):
+        if self._region_mode and event.button() == Qt.MouseButton.LeftButton:
+            self._region_origin = event.position().toPoint()
+            self._region_band.setGeometry(QRect(self._region_origin, self._region_origin))
+            self._region_band.show()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._region_origin is not None and event.button() == Qt.MouseButton.LeftButton:
+            rect = QRect(self._region_origin, event.position().toPoint()).normalized()
+            self._region_origin = None
+            self._region_band.hide()
+            if rect.width() >= 3 and rect.height() >= 3:
+                self.region_selected.emit(self.mapToScene(rect).boundingRect())
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def mouseMoveEvent(self, event):
+        if self._region_origin is not None:
+            rect = QRect(self._region_origin, event.position().toPoint()).normalized()
+            self._region_band.setGeometry(rect)
+            event.accept()
+            return
         point = self.mapToScene(event.position().toPoint())
         x, y = int(point.x() // 1), int(point.y() // 1)
         if self.image_rect.contains(QPointF(x, y)) and x < self.image_rect.width() and y < self.image_rect.height():
