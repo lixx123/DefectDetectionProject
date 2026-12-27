@@ -123,6 +123,8 @@ def _export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png):
   from src.detection.edge_attached_spots import EdgeSpotSettings
   from src.visualization.edge_spot_report import write_edge_spots
   edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS),save_png=save_png,
+      # The full-width renderer needs a current primary table even without parents.
+      require_primary=raw.shape[1] > cfg.RAW_WIDTH,
       fragment_response=np.load(inp['response'],mmap_mode='r') if getattr(cfg,'H3_ASSOCIATE_FRAGMENTS',False) else None,
       fragment_grade=J4.SizeGradeConfig(**read(ROOT/'config/postprocess.json')['grade']) if getattr(cfg,'H3_ASSOCIATE_FRAGMENTS',False) else None)
   logging.info('Edge spots: children=%d total=%.3fs',edge_receipt['children'],edge_receipt['total_seconds'])
