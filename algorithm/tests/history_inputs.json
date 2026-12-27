@@ -1,0 +1,122 @@
+{
+  "test_case03_frozen_20RAW_K8DE_and_J4J5.py": {
+    "test_20_K8DE_priority_pass_without_auto_physical_approval": "outputs/CASE03_FROZEN_K8DE_PRIORITY_ALL20_20261019_v1/summary.json",
+    "test_18_new_K8DE_source_dispositions_cover_all_B_without_hidden_drop": "outputs/CASE03_FROZEN_K8DE_PRIORITY_ALL20_20261019_v1/summary.json",
+    "test_26_algorithm_stages_have_20_unique_frame_dispositions": "outputs/CASE03_FROZEN_20RAW_VALIDATION_20261019_v1/CURRENT_26_ALGORITHM_STAGES_X_20_RAW_SCOPE_LEDGER.csv",
+    "test_frozen_J4J5_four_26_raw_frames_completed_area_kept": "outputs/CASE03_FROZEN_FULL_J4J5_20RAW_20261019_v1/summary.json",
+    "test_frozen_original_SHA_and_all20_review_png_verified": "outputs/CASE03_FROZEN_20RAW_VALIDATION_20261019_v1/FROZEN_ORIGINALS_POST20RAW_SHA256_QA.json"
+  },
+  "test_case03_frozen_release_all20.py": {
+    "test_pipeline_26_steps_all_explicit_and_code_exists": "outputs/CASE03_FROZEN_RELEASE_20261019_v2/FROZEN_PIPELINE_AND_FILES_SHA256.json",
+    "test_55_frozen_image_csv_json_copies_not_corrupted": "outputs/CASE03_FROZEN_RELEASE_20261019_v2/FROZEN_PIPELINE_AND_FILES_SHA256.json",
+    "test_original26_1_and26_2_visible_every_layer_and_human_confirmed": "outputs/CASE03_FROZEN_RELEASE_20261019_v2/LATEST_APPROVAL_AWARE_MAIN_PNG_MANIFEST.json",
+    "test_20_allK8ABC_pass_exactly_unreviewed_other18": "outputs/CASE03_FROZEN_ROBUSTNESS_20RAW_20261019_v3/independent_QA.json",
+    "test_all_contact_sheet_pngs_exist_and_four_20raw_images": "outputs/CASE03_FROZEN_RELEASE_20261019_v2/ROBUSTNESS_20RAW_K8A_B_C/20_RAW_RAW_WORKBAND_CONTACT_SHEET_5samples_x_4frames.png",
+    "test_no_silent_omission_26_stages_times_20_frames_and_correct_order": "outputs/CASE03_FROZEN_RELEASE_20261019_v2/PIPELINE_26_STAGES_X_20RAW_EXECUTION_COVERAGE_v2.csv"
+  },
+  "test_case03_unified_final_detector_26_1_2.py": {
+    "test_both_twoframe_final_detected_objects_and_user_approved": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/FINAL_DEFECTS_AND_MEASUREMENTS.csv",
+    "test_four_approved_original_contours_exact_area": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/FINAL_DEFECTS_AND_MEASUREMENTS.csv",
+    "test_no_source_or_mask_data_dropped": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/FINAL_DEFECTS_AND_MEASUREMENTS.csv",
+    "test_J5_all_mediumlarge_and_small_scratch_protected": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/FINAL_DEFECTS_AND_MEASUREMENTS.csv",
+    "test_micro_suggested_noise_not_shown_as_final_defect": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/FINAL_DEFECTS_AND_MEASUREMENTS.csv",
+    "test_true_fullresolution_binary_exact_pixel_area": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/FINAL_DEFECTS_AND_MEASUREMENTS.csv",
+    "test_seven_user_rejected_green_objects_never_into_final_pixels": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/independent_QA.json",
+    "test_no_pending_proposals_in_final_annotation_layer": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2/26_1/summary.json"
+  },
+  "test_case03c_manual_retarget_ui.py": {
+    "test_review_ui_contains_nine_distinct_target_regions_and_images": "outputs/case03c_manual_retarget/run_20261009_9roi_target_review_v2/index.html",
+    "test_annotation_mask_color_bit_exact_from_original_u16_patch": "outputs/case03c_manual_retarget/run_20261009_9roi_target_review_v2/index.html",
+    "test_ui_has_no_network_and_requires_exact_user_pixel_or_box": "outputs/case03c_manual_retarget/run_20261009_9roi_target_review_v2/index.html"
+  },
+  "test_case03c_retarget_v2.py": {
+    "test_new_csv_20_annotations_and_56_explicitly_no_issue": "outputs/case03c_label_analysis/run_20261009_exact_pixel_retarget_v2/summary.json",
+    "test_boxes_current_S_and_H_equal_actual_case03b": "outputs/case03c_label_analysis/run_20261009_exact_pixel_retarget_v2/box_retarget_diagnostics_v2.csv",
+    "test_box_associations_do_not_claim_exact_truth": "outputs/case03c_label_analysis/run_20261009_exact_pixel_retarget_v2/box_candidate_association_audit_v2.csv",
+    "test_024_three_separate_boxes_and_one_exact_click_candidate": "outputs/case03c_label_analysis/run_20261009_exact_pixel_retarget_v2/box_candidate_association_audit_v2.csv",
+    "test_provisional_AUC_not_overstated": "outputs/case03c_label_analysis/run_20261009_exact_pixel_retarget_v2/feature_auc_sensitivity_plus_boxes_v2.csv"
+  },
+  "test_case03d.py": {
+    "test_human_labels_from_original_files_strict_and_provisional_distinct": "outputs/case03c_label_analysis/run_20261009_exact_pixel_retarget_v2/candidate_labels_verified.csv",
+    "test_full_real_case03d_run_all_88043_candidates_and_no_deleted_one_px": "outputs/case03d/run_20261009_190000/candidate_priority_full.csv",
+    "test_existing_case03d_verified_positives_include_low_queue_spot": "outputs/case03d/run_20261009_190000/label_review_summary.json",
+    "test_case03d_gallery_real_evidence_and_provisional_status": "outputs/case03d/run_20261009_190000/figures/atlas_A_top_ranked.png",
+    "test_micro_safety_lane_keeps_all_35678_one_pixel_candidates_in_C": "outputs/case03d/run_20261009_190000/micro_safety_summary.json"
+  },
+  "test_case03d_10roi_location_ui.py": {
+    "test_target_location_ui_contains_precisely_the_10_flagged_rois": "outputs/case03d_manual_review_analysis/run_20261010_092200/ten_roi_true_target_click_annotation/ten_roi_manifest.csv",
+    "test_ui_has_10_full_resolution_160px_raw_windows_and_matching_status": "outputs/case03d_manual_review_analysis/run_20261010_092200/ten_roi_true_target_click_annotation/ten_roi_manifest.csv",
+    "test_click_annotation_controls_never_turn_parent_H_id_into_target_truth": "outputs/case03d_manual_review_analysis/run_20261010_092200/ten_roi_true_target_click_annotation/index.html",
+    "test_existing_binary_detector_is_not_overwritten_by_ui_task": "outputs/case03d_autodetect/run_20261009_autodetect_final/detected_provisional.csv",
+    "test_exact_roi_image_geometry_matches_original_16bit_big_endian_raw": "outputs/case03d_manual_review_analysis/run_20261010_092200/ten_roi_true_target_click_annotation/ten_roi_manifest.csv"
+  },
+  "test_case03d_autodetect.py": {
+    "test_integrated_case03d_auto_output_preserves_all_candidacy": "outputs/case03d_autodetect/run_20261009_autodetect_final",
+    "test_exact_class_status_map_fully_covers_original_case03b_H_binary_pixels": "outputs/case03b/run_20261008_153500/masks/sample_26_frame_1/fused_H_TL170_TH230.npz",
+    "test_development_reference_corrections_stay_separate_from_auto_decisions": "outputs/case03d_autodetect/run_20261009_autodetect_final/in_sample_human_comparison.csv",
+    "test_exact_export_jsonl_contains_all_6824_and_real_bitpacked_masks": "outputs/case03d_autodetect/run_20261009_autodetect_final/component_contours_exact.jsonl",
+    "test_auto_preview_gallery_and_fullview_overlay_exists": "outputs/case03d_autodetect/run_20261009_autodetect_final/figures/atlas_detected_top12.png",
+    "test_uncertain_human_review_ui_100_cases_all_new_unlabeled": "outputs/case03d_autodetect/run_20261009_autodetect_final/uncertain_manual_review_batch01/index.html",
+    "test_full_res_true_contour_preview_distinct_from_centroid_locator": "outputs/case03d_autodetect/run_20261009_autodetect_final/figures/auto_detected_only_full_view.png"
+  },
+  "test_case03d_detected_atlas_four_panel.py": {
+    "test_actual_rebuilt_atlas_keeps_legacy_and_numbers_three_in_third_card": "outputs/case03d_autodetect/run_20261009_autodetect_final/figures/atlas_detected_top12.png",
+    "test_real_roi_number_ledger_matches_visible_three_auto_targets": "outputs/case03d_autodetect/run_20261009_autodetect_final/atlas_detected_top12_roi_numbers.csv",
+    "test_four_panel_backup_and_current_three_panel_distinct": "outputs/case03d_autodetect/run_20261009_autodetect_final/figures/atlas_detected_top12.png"
+  },
+  "test_case03d_manual_10roi_target_matching.py": {
+    "test_complete_22_export_rows_are_11_point_polygon_pairs": "outputs/case03d_true_target_analysis/run_20261010_manual_10roi_matching/11_manual_target_size_and_status_preliminary.csv",
+    "test_each_point_from_json_matches_exact_raw_original_pixel_in_csv": "outputs/case03d_manual_review_analysis/run_20261010_092200/ten_roi_true_target_click_annotation/ten_roi_manifest.csv",
+    "test_exact_centerpoint_H_intersections_are_not_guessed_by_bbox": "outputs/case03d_true_target_analysis/run_20261010_manual_10roi_matching/11_clicked_points_class_status.csv",
+    "test_polygon_status_maps_and_component_conservation": "outputs/case03d_true_target_analysis/run_20261010_manual_10roi_matching/11_polygon_vs_actual_H_components.csv",
+    "test_user_no_anomaly_note_blocks_claiming_known_positive": "outputs/case03d_true_target_analysis/run_20261010_manual_10roi_matching/11_manual_target_size_and_status_preliminary.csv",
+    "test_area_and_span_are_not_object_plane_um_without_calibration": "outputs/case03d_true_target_analysis/run_20261010_manual_10roi_matching/11_manual_target_size_and_status_preliminary.csv",
+    "test_source_hashes_before_and_after_are_identical": "outputs/case03d_true_target_analysis/run_20261010_manual_10roi_matching/source_manifest.json"
+  },
+  "test_case03e2_bounded_rescue.py": {
+    "test_v4_real_W005_long_scratch_improves_but_is_not_approved_as_true_contour": "outputs/case03e2/run_20261010_H_seeded_bounded_consensus_v5/ten_manual_targets_posthoc_evaluation.csv",
+    "test_v4_base_H_source_exactly_preserved_and_no_new_background_only_objects": "outputs/case03e2/run_20261010_H_seeded_bounded_consensus_v5/all_window_objects_exact.jsonl"
+  },
+  "test_case03e2_hseeded.py": {
+    "test_real_nine_windows_preserve_all_original_H_exactly": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/summary.json",
+    "test_real_candidate_geometry_every_H_pixel_is_conserved_and_no_overlap": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/all_window_objects_exact.jsonl",
+    "test_real_manual007_and008_in_one_window_two_unique_H_ids": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/ten_manual_targets_posthoc_evaluation.csv",
+    "test_real_009_weak_H_remains_candidate_but_measured_boundary_not_accepted": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/ten_manual_targets_posthoc_evaluation.csv",
+    "test_real_003_004_010_unsafe_not_pretend_contour_complete": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/ten_manual_targets_posthoc_evaluation.csv",
+    "test_real_micro_H_suppressed_in_preview_only_and_kept_in_data": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/all_window_objects_exact.jsonl",
+    "test_acceptance_and_main_default_do_not_claim_all_pass": "outputs/case03e2/run_20261010_H_only_seeded_refinement_v2/acceptance.json"
+  },
+  "test_case03e2_multicandidate.py": {
+    "test_real_v3_007_008_are_distinct_inside_one_auto_window": "outputs/case03e2/run_20261010_multiseed_fusion_v5/ten_manual_targets_posthoc_evaluation.csv",
+    "test_real_v3_bad_cases_remain_explicitly_unresolved_not_measured_truth": "outputs/case03e2/run_20261010_multiseed_fusion_v5/ten_manual_targets_posthoc_evaluation.csv",
+    "test_real_v3_all_raw_H_provenance_and_labels_roundtrip": "outputs/case03e2/run_20261010_multiseed_fusion_v5/all_window_objects_exact.jsonl",
+    "test_v5_acceptance_has_no_fabricated_all_pass": "outputs/case03e2/run_20261010_multiseed_fusion_v5/acceptance.json",
+    "test_v5_full_visual_and_main_entry_and_config_snapshot": "outputs/case03e2/run_20261010_multiseed_fusion_v5/figures/E2_all_9_windows_contact_sheet.png"
+  },
+  "test_case03e_local_boundary_pilot.py": {
+    "test_actual_60_experiments_all_10_proposals_and_masks": "outputs/case03e/run_20261010_10roi_boundary_pilot_v1/all_60_pilot_experiments.csv",
+    "test_actual_crop_leakage_is_flagged_not_sold_as_precision": "outputs/case03e/run_20261010_10roi_boundary_pilot_v1/all_60_pilot_experiments.csv"
+  },
+  "test_case03k8i_stage2_fullband.py": {
+    "test_every_source_has_explicit_disposition": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_B_STAGE2_processing_disposition.csv",
+    "test_new_priority_is_frozen_three_K8C_review_classes_only": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_B_STAGE2_processing_disposition.csv",
+    "test_micro_and_fixed_sources_are_not_automatically_hidden_or_deleted": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_B_STAGE2_processing_disposition.csv",
+    "test_stable_vs_no_strict_anchor_never_automatically_approve": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_B_STAGE2_processing_disposition.csv",
+    "test_exact_triple_overlap_keeps_each_source_label": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_B_STAGE2_processing_disposition.csv",
+    "test_new_overlaps_existing_are_ambiguous_not_id_merged": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_B_STAGE2_processing_disposition.csv",
+    "test_frozen_two_approved_objects_still_original_area": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_2/ALL_FROZEN_AND_NEW_RAW_REVIEW_GROUPS_no_ID_merge.csv",
+    "test_review_layer_pngs_and_separate_full_frame_audits_exist": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/ALL_FROZEN_AND_NEW_RAW_REVIEW_GROUPS_no_ID_merge.csv",
+    "test_B2_1787_vs_frozen_K8D_1902_is_exact_same_RAW_outer_but_not_automerged": "outputs/case03k8i_stage2_RAW_review_and_association/run_20261017_twoframes_priority_evidence_v1/frame26_1/band02/F1_B2_C01787_full_RAW_trial.npz"
+  },
+  "test_case03k8i_stage2_human_approval.py": {
+    "test_two_separate_physical_spots_with_exclusive_source_members": "outputs/case03k8i_stage2_user_confirmed_reviews/run_20261017_F1_B02_B04_two_darkspots_v1/two_user_confirmed_darkspots_no_duplicate_area.csv",
+    "test_b02_record_selects_frozen_K8E_and_does_not_double_count": "outputs/case03k8i_stage2_user_confirmed_reviews/run_20261017_F1_B02_B04_two_darkspots_v1/two_user_confirmed_darkspots_no_duplicate_area.csv",
+    "test_b04_three_fragments_exact_one_union_not_sum": "outputs/case03k8i_stage2_user_confirmed_reviews/run_20261017_F1_B02_B04_two_darkspots_v1/two_user_confirmed_darkspots_no_duplicate_area.csv",
+    "test_manual_truth_only_two_approved_not_production_or_object_plane": "outputs/case03k8i_stage2_user_confirmed_reviews/run_20261017_F1_B02_B04_two_darkspots_v1/summary.json"
+  },
+  "test_unified_final_revision.py": {
+    "test_elongated_RAW_target_is_one_object_without_losing_sources": "outputs/case03k8i_full_frame_lineage/run_20261015_sample26_2frames_fullcandidate_lineage_v1/frame26_1/end_to_end_candidate_lineage.csv",
+    "test_final_revision_never_overwrites_existing_release": "outputs/CASE03_UNIFIED_FINAL_DETECTOR_26_1_26_2_20261019_v2",
+    "test_negative_masks_veto_recovery_and_preserve_originals": "outputs/case03k8i_full_frame_lineage/run_20261015_sample26_2frames_fullcandidate_lineage_v1/frame26_1/end_to_end_candidate_lineage.csv"
+  }
+}

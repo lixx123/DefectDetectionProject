@@ -6,6 +6,24 @@ from config import user_config as C
 RELEASE=C.OUTPUT_ROOT/"CASE03_FROZEN_RELEASE_20261019_v2"
 ROBUST=C.OUTPUT_ROOT/"CASE03_FROZEN_ROBUSTNESS_20RAW_20261019_v3"
 
+def _source_available(record):
+ if not record["exists"] or not record["sha256"]:
+  return False
+ relative=Path(record["file"])
+ if relative.is_absolute() or ".." in relative.parts:
+  return False
+ if (C.PROJECT_ROOT/relative).is_file():
+  return True
+ # Moved legacy stages must still match the frozen source, allowing Git EOL conversion.
+ archived=C.PROJECT_ROOT/"archive"/"legacy_stages_20261123"/relative
+ if not archived.is_file():
+  return False
+ raw=archived.read_bytes()
+ lf=raw.replace(b"\r\n",b"\n")
+ return any(hashlib.sha256(data).hexdigest()==record["sha256"]
+            for data in (raw,lf,lf.replace(b"\n",b"\r\n")))
+
+
 def test_pipeline_26_steps_all_explicit_and_code_exists():
  m=json.loads((RELEASE/"FROZEN_PIPELINE_AND_FILES_SHA256.json").read_text(encoding="utf-8"))
  stages=m["registered_stages"]
@@ -14,7 +32,7 @@ def test_pipeline_26_steps_all_explicit_and_code_exists():
  assert all(s["guard"]=="DO_NOT_SILENTLY_OMIT" for s in stages)
  for s in stages:
   assert s["source_files"] and all(
-      f["exists"] and f["sha256"] and (C.PROJECT_ROOT/f["file"]).is_file()
+      _source_available(f)
       for f in s["source_files"])
  labels={x["stage"] for x in stages}
  assert all(x in labels for x in [
