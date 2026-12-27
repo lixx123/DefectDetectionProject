@@ -44,7 +44,7 @@ def _batch(inp, strategy, mode, tiles, folder, threshold_mode):
     d.store.reset('FAST', folder)
     d.J4.clear_band_map_cache()
     d.timings.clear()
-    raw = np.memmap(inp['raw'], dtype='>u2', mode='r', shape=(9200, 11276))
+    raw = np.memmap(inp['raw'], dtype='>u2', mode='r', shape=tuple(inp.get('shape', (9200, 11276))))
     response = np.load(inp['response'], mmap_mode='r')
     residuals = None
     if 'residual_gaussian22' in inp:

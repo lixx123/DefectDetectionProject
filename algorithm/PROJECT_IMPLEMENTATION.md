@@ -1084,3 +1084,17 @@ compare_results.py 对五帧核验 2047 份文件（含 1947 份 NPZ），逐字
 基于 54cb0df，沿用 local、碎片关联与四进程检测引擎，未改动算法或阈值。手工框按中心归属条带，等级由操作者指定，合计包含自动主候选和人工补框，待复核另计。人工矩形不产生精确掩膜、面积或 Feret。Ctrl+S 创建独立 H3 结果，包含 RAW、掩膜、完整标注 PNG、合并明细和分级统计。通过历史结果打开 H3.json 在工作副本继续编辑，旧版台账独立。
 
 打包验证 181 主候选 102、待复核 4、自动面积 47762 px²。测试补录中疵病后合计 103，历史重开、删除后另存 102，首版保持不变。048 左图 75 个主候选，条带显示与 DN 框选通过。打包 QA 入口为 --h3-acceptance。
+
+## 全幅刚性拼接与工作带左右端点过滤
+
+在 algorithm 目录运行，依次给出采集文件名标为 l、r 的两张 RAW。输出目录须为新目录。
+
+```powershell
+python scripts/h3_b151/staging_entry.py --pair path/to/sample_l.raw path/to/sample_r.raw --run-output outputs/fullwidth_01
+```
+
+- 输入为 11276 × 9200、大端 uint16、12 位有效。仅适用于本装置的双排方形标记布局。两帧须为同一样品、同曝光，调用者核对配对。每帧在 y=1650、6700 起始的两个 1200 行区间各找两个方形内暗点。标记缺失、转角超过 0.02 rad 或上下平移差超过 3 px 时停止。
+- 以 r 为坐标基准，l 经最近邻刚性变换后提供右半幅。接缝位于共用标记平均横坐标加 H3_FULLWIDTH_SEAM_OFFSET_PX（默认 −400）。裁至有效公共宽度，保留参考高度，边外复制。根目录保存 fullwidth.raw 与 registration.json，记录输入路径、标记、矩阵、图宽和接缝。已有全幅可用 --input 和 --width 指定，默认单帧宽度 11276。
+- 仅宽于标准帧时启用 H3_BAND_SIDE_SHRINK_PX（默认 120，0 关闭）。每带各端取 21 个截面拟合 x(y)，候选框中心距可见物理端点不超过设定水平距离时后置排除。拟合失败的端不排除，SIDE_FILTER.json 中对应端为 null，需人工核对。上下仍为 60 px。未启用探测器本底扣除。
+- 默认输出 runs/FAST_V3/fullwidth/A1 下的 FULLWIDTH_PRIMARY.png、EDGE_PRIMARY_CANDIDATES.csv、EDGE_REVIEW_REMAINDERS.csv 和 SIDE_FILTER.json。后者记录端线与排除对象。主图红框为 LARGE，黄框为 MEDIUM。
+- 单样品回归：17531 × 9200，左右端点排除 26 项，碎片关联后主候选 39 项，复核 0 项。与同参数验证结果相比，拼接 RAW、主表和复核表逐字节一致，127 份 NPZ 数组一致，尺寸表仅 sample_id 变化。尚未作跨样品漏检率验证。
