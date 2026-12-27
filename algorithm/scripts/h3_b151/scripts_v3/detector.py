@@ -28,7 +28,7 @@ def j5(plan,raw,pp,policy):
  groups=defaultdict(list)
  for key in rows:groups[uf.find(key)].append(key)
  moments,hulls=J5.moments_and_hulls(plan,store.load,by,groups)
- objects,mapping,meta=J5.reconcile(rows,edges,moments,hulls,J4.SizeGradeConfig(**pp['grade']),output_policy=policy)
+ objects,mapping,meta=J5.reconcile(rows,edges,moments,hulls,J4.SizeGradeConfig(**pp['grade']),output_policy=policy,frame_width=raw.shape[1])
  return objects,mapping,rows,{'seams':seams,'proposals':proposed,**meta}
 def export(inp,a,folder,objects,mapping,localrows,threshold_mode='b15_pixel'):
  # 图像在提交后不再修改。等待所有写入结束，编码失败必须让检测失败。
@@ -92,11 +92,17 @@ def _export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png):
     rm+=1;r['_boundary_shrink_removed']=True
   rows=[r for r in rows if not r.get('_boundary_shrink_removed')];tags=[t for t in tags if t['original_id'] in {r['new_id'] for r in rows}]
   logging.info('boundary shrink (post-filter): removed %d candidates within %d px of band edge',rm,sh)
+ if STATE.ids.shape[1] > cfg.RAW_WIDTH and cfg.H3_BAND_SIDE_SHRINK_PX > 0:
+  from band_ends import filter_ends
+  source=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=STATE.ids.shape)
+  rows,side_report=filter_ends(source,STATE.ids,rows,cfg.H3_BAND_SIDE_SHRINK_PX)
+  (folder/'SIDE_FILTER.json').write_text(json.dumps(side_report,ensure_ascii=False,indent=2),encoding='utf-8')
+  logging.info('Side filter: removed %d candidates',len(side_report['removed']))
  csvout(str((folder/'MEDIUM_LARGE_FINAL_OBJECTS.csv').relative_to(OUT)),rows)
  primary_ids={t['original_id'] for t in tags if t['review_status']=='NORMAL_CANDIDATE'}
  primary_rows=[o for o in rows if o['new_id'] in primary_ids]
  oversized=len(rows)-len(primary_rows)
- raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=(9200,11276));r=np.asarray(raw[::4,::4],np.float32);lo,hi=np.percentile(r,[1,99.5]);gray=np.uint8(np.clip((r-lo)/max(hi-lo,1)*255,0,255));im=Image.fromarray(gray).convert('RGB');d=ImageDraw.Draw(im)
+ raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=tuple(inp.get('shape',(9200,11276))));r=np.asarray(raw[::4,::4],np.float32);lo,hi=np.percentile(r,[1,99.5]);gray=np.uint8(np.clip((r-lo)/max(hi-lo,1)*255,0,255));im=Image.fromarray(gray).convert('RGB');d=ImageDraw.Draw(im)
  for o in primary_rows:
   x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);color=(255,75,30) if o['grade']=='LARGE' else (255,200,20);d.rectangle((x//4,y//4,(xx-1)//4,(yy-1)//4),outline=color)
   d.text((min(x//4,im.width-180),max(0,y//4-12)),o['new_id']+' A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px']),fill=color)
@@ -104,7 +110,7 @@ def _export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png):
  # 仅中大对象contact sheet，不画Mask，不创建小对象图；特大候选不画。
  cellw,cellh=240,210;sheet=Image.new('RGB',(cellw*6,cellh*max(1,math.ceil(len(primary_rows)/6))),'white');dd=ImageDraw.Draw(sheet)
  for k,o in enumerate(primary_rows):
-  x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);rx,ry,re,rb=max(0,x-16),max(0,y-16),min(11276,xx+16),min(9200,yy+16);ar=np.asarray(raw[ry:rb,rx:re],np.float32);g=np.uint8(np.clip((ar-lo)/max(hi-lo,1)*255,0,255));thumb=Image.fromarray(g).convert('RGB');z=ImageDraw.Draw(thumb);z.rectangle((x-rx,y-ry,xx-1-rx,yy-1-ry),outline='red',width=1);thumb.thumbnail((230,170));px=(k%6)*cellw;py=(k//6)*cellh;sheet.paste(thumb,(px,py+35));dd.text((px+4,py+2),o['new_id']+' '+o['grade'],fill='black');dd.text((px+4,py+16),'A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px'])+'px',fill='black')
+  x,y,xx,yy=json.loads(o['bbox_xyxy_exclusive']);rx,ry,re,rb=max(0,x-16),max(0,y-16),min(raw.shape[1],xx+16),min(9200,yy+16);ar=np.asarray(raw[ry:rb,rx:re],np.float32);g=np.uint8(np.clip((ar-lo)/max(hi-lo,1)*255,0,255));thumb=Image.fromarray(g).convert('RGB');z=ImageDraw.Draw(thumb);z.rectangle((x-rx,y-ry,xx-1-rx,yy-1-ry),outline='red',width=1);thumb.thumbnail((230,170));px=(k%6)*cellw;py=(k//6)*cellh;sheet.paste(thumb,(px,py+35));dd.text((px+4,py+2),o['new_id']+' '+o['grade'],fill='black');dd.text((px+4,py+16),'A'+str(o['baseline_source_area_px2'])+' L'+str(o['baseline_Feret_px'])+'px',fill='black')
  save_png(sheet,folder/'MEDIUM_LARGE_CONTACT_SHEET_AUTO_CANDIDATE.png')
  # 后处理仅分流展示，原总表、Mask、计量与检测调用保持不变。
  from src.visualization.band_dn_preview import band_dn_preview
@@ -117,6 +123,8 @@ def _export(inp,a,folder,objects,mapping,localrows,threshold_mode,save_png):
   from src.detection.edge_attached_spots import EdgeSpotSettings
   from src.visualization.edge_spot_report import write_edge_spots
   edge_receipt=write_edge_spots(folder,rows,bands,raw,band_gray,settings,EdgeSpotSettings(**cfg.H3_EDGE_SPOTS),save_png=save_png,
+      # The full-width renderer needs a current primary table even without parents.
+      require_primary=raw.shape[1] > cfg.RAW_WIDTH,
       fragment_response=np.load(inp['response'],mmap_mode='r') if getattr(cfg,'H3_ASSOCIATE_FRAGMENTS',False) else None,
       fragment_grade=J4.SizeGradeConfig(**read(ROOT/'config/postprocess.json')['grade']) if getattr(cfg,'H3_ASSOCIATE_FRAGMENTS',False) else None)
   logging.info('Edge spots: children=%d total=%.3fs',edge_receipt['children'],edge_receipt['total_seconds'])
@@ -129,7 +137,7 @@ def _feret(m):
  pts=cv2.convexHull(np.c_[x,y].astype(np.float32).reshape(-1,1,2)).reshape(-1,2).astype(float);return max(1.,max(float(((pts[i:i+128,None]-pts[None])**2).sum(2).max()) for i in range(0,len(pts),128)))**.5
 def one(inp,a,mode,plan,qa=False,threshold_mode='b15_pixel',pool=None):
  pp,policies,grade,j1,j2=init(inp,mode);s=inp['sample_id'];folder=OUT/(f'qa_full_reference/RULE_V3/{s}/{a}/{mode}' if qa else f'runs/FAST_V3/{s}/{a}');folder.mkdir(parents=True,exist_ok=False);store.reset('QA' if qa else 'FAST',folder);timings.clear();J4.clear_band_map_cache()
- raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=(9200,11276));response=np.load(inp['response'],mmap_mode='r');spec={'bands':inp['specs'][a],'fallback':[65536.,65536.],'pixel_band_ids':inp['ids']};residual_layers=(np.load(inp['residual_gaussian22'],mmap_mode='r'),np.load(inp['residual_closing61'],mmap_mode='r'),np.load(inp['dog'],mmap_mode='r')) if 'residual_gaussian22' in inp else None;statuses=[];allstart=time.perf_counter()
+ raw=np.memmap(inp['raw'],dtype='>u2',mode='r',shape=tuple(inp.get('shape',(9200,11276))));response=np.load(inp['response'],mmap_mode='r');spec={'bands':inp['specs'][a],'fallback':[65536.,65536.],'pixel_band_ids':inp['ids']};residual_layers=(np.load(inp['residual_gaussian22'],mmap_mode='r'),np.load(inp['residual_closing61'],mmap_mode='r'),np.load(inp['dog'],mmap_mode='r')) if 'residual_gaussian22' in inp else None;statuses=[];allstart=time.perf_counter()
  # 仪表开销在无包裹状态下实测，随后按实测次数折算本次运行成本。
  overhead_seconds_per_call=timings.measure_overhead()
  with timings.instrument():

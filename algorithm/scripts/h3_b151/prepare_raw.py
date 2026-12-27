@@ -87,10 +87,12 @@ def _boundary_margin_px():
 H3_HIGH_QUANTILES = (.999, .995, .990, .985, .980, .975)
 
 
-def prepare(path, out, *, high_quantile=.999):
+def prepare(path, out, *, high_quantile=.999, width=11276):
     if high_quantile not in H3_HIGH_QUANTILES:
         raise ValueError(f"Unsupported H3 high quantile: {high_quantile}")
-    shape=(9200,11276)
+    if not 11276 <= width <= 22552:
+        raise ValueError('Invalid frame width')
+    shape=(9200,width)
     if path.stat().st_size != 2*np.prod(shape):
         raise ValueError('Invalid RAW byte count')
     raw=np.memmap(path,mode='r',dtype='>u2',shape=shape)
@@ -147,7 +149,7 @@ def prepare(path, out, *, high_quantile=.999):
     np.save(out/'stats.npy',stats)
     def sha(p):
         with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
-    inp=dict(sample_id=path.stem,raw=str(path),raw_sha256=sha(path),
+    inp=dict(shape=shape,sample_id=path.stem,raw=str(path),raw_sha256=sha(path),
              response=str(out/'fused.npy'),response_sha256=sha(out/'fused.npy'),
              ids=str(out/'detect.npy'),ids_sha256=sha(out/'detect.npy'),
              residual_gaussian22=str(out/'residual_gaussian22.npy'),

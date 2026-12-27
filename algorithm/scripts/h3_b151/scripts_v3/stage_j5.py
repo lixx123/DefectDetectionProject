@@ -157,7 +157,8 @@ def moments_and_hulls(
 
 def reconcile(rows:dict[str,dict],edges:list[dict],
               moments:dict[str,tuple],hulls:dict[str,np.ndarray],
-              grades:SizeGradeConfig,output_policy="LEGACY_FULL"):
+              grades:SizeGradeConfig,output_policy="LEGACY_FULL", *, frame_width=None):
+    width = cfg.RAW_WIDTH if frame_width is None else frame_width
     uf=UnionFind(list(rows))
     success=0;already_linked=0
     for e in sorted((x for x in edges if x["accepted"]),
@@ -198,11 +199,11 @@ def reconcile(rows:dict[str,dict],edges:list[dict],
                   for r in records)
         if not(xmin<=sxmin<=sxmax<=xmax and ymin<=symin<=symax<=ymax):
             raise AssertionError("global display bbox excluded source")
-        if not (0<=xmin<=xmax<cfg.RAW_WIDTH and
+        if not (0<=xmin<=xmax<width and
                 0<=ymin<=ymax<cfg.RAW_HEIGHT):
             raise AssertionError("global bbox exceeded image")
         tileset=sorted(set(str(r["tile_id"]) for r in records))
-        touches_frame=bool(xmin==0 or ymin==0 or xmax==cfg.RAW_WIDTH-1
+        touches_frame=bool(xmin==0 or ymin==0 or xmax==width-1
                             or ymax==cfg.RAW_HEIGHT-1)
         obj={
             "_leader":leader,

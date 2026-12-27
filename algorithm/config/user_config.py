@@ -476,6 +476,10 @@ H3_RIDGE_FILTER_RATIO = 3.0
 # 丢3 GT：071_l_003(命中候选bbox中心距带边55px被误删)；071_r_022/025(藏在边缘细条
 # DEFECT_00124内部，整条删除连带了内部紧凑点)。已知限制：边缘细条先于暗斑分离被删除。
 H3_BAND_BOUNDARY_SHRINK_PX = 60
+# 拼接全幅各带左右物理端点后置内缩，0 关闭。
+H3_BAND_SIDE_SHRINK_PX = 120
+# 接缝相对中央上下标记平均横坐标的偏移，负值向左。
+H3_FULLWIDTH_SEAM_OFFSET_PX = -400
 
 # J4 分进程处理独立窗口；设为 1 即使用原串行路径，QA 始终串行。
 H3_J4_WORKERS = 4

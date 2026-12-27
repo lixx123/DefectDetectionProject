@@ -12,7 +12,7 @@ from src.detection.case03i_size_grade import max_feret_centers_px
 from src.visualization.candidate_overlay import draw_candidates
 
 
-def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *, save_png=None, fragment_grade=None, fragment_response=None):
+def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *, save_png=None, fragment_grade=None, fragment_response=None, require_primary=False):
     start=time.perf_counter();folder=Path(folder)
     tags=classify(rows,bands,size_settings)
     parents=[r for r,t in zip(rows,tags) if t['review_status']=='SIZE_REVIEW']
@@ -20,7 +20,7 @@ def write_edge_spots(folder, rows, bands, raw, gray, size_settings, settings, *,
                  original_policy='UNCHANGED',partition_policy='CHILDREN_PLUS_REMAINDER_EQUALS_PARENT',
                  measurement_scope='SOURCE_SUBSET_NOT_PHYSICAL_OUTER_BOUNDARY')
     # No new RAW processing or duplicate reports when nothing needs splitting.
-    if not parents and fragment_grade is None:
+    if not parents and fragment_grade is None and not require_primary:
         receipt.update(primary_count=len(rows),review_count=0,total_seconds=time.perf_counter()-start,skipped=True)
         (folder/'edge_spot_receipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
         return receipt
